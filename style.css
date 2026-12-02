@@ -1,0 +1,32 @@
+:root{--bg:#f3f5f7;--surface:#fff;--ink:#16202a;--mute:#6b7885;--line:#e1e6eb;--up:#0a8f5b;--down:#d03b3b;--star:#d9a400;--accent:#1f5fbf}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1419;--surface:#151c23;--ink:#e6ecf1;--mute:#8b98a5;--line:#232d37;--up:#3ccf91;--down:#ff6b6b;--star:#f0c040;--accent:#6aa5ff}}
+:root[data-theme="dark"]{--bg:#0e1419;--surface:#151c23;--ink:#e6ecf1;--mute:#8b98a5;--line:#232d37;--up:#3ccf91;--down:#ff6b6b;--star:#f0c040;--accent:#6aa5ff}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.4 "IBM Plex Sans",system-ui,sans-serif;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+main{max-width:920px;margin:0 auto;padding:20px 14px 40px}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:14px}
+h1{font-size:20px;margin:0 auto 0 0;font-weight:600}
+input,select,button{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 10px}
+input{min-width:0;flex:1 1 160px;max-width:240px}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.status{color:var(--mute);font-size:13px;margin:0 0 8px;min-height:18px}
+.status.err{color:var(--down)}
+.wrap{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:560px;font-variant-numeric:tabular-nums}
+th,td{padding:10px 12px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-weight:500;color:var(--mute);font-size:13px;cursor:pointer;user-select:none}
+th:hover{color:var(--ink)}
+tr:last-child td{border-bottom:0}
+td:nth-child(1),th:nth-child(1){text-align:center;width:36px;padding-right:0}
+td:nth-child(2),th:nth-child(2){text-align:left}
+.coin{display:flex;align-items:center;gap:10px}
+.coin img{width:24px;height:24px;border-radius:50%}
+.sym{color:var(--mute);font-size:12px;margin-left:4px}
+.up{color:var(--up)}.down{color:var(--down)}
+.star{border:0;background:none;padding:0 4px;font-size:18px;color:var(--line);line-height:1}
+.star.on{color:var(--star)}
+svg.spark{width:96px;height:28px;display:block;margin-left:auto}
+@media (max-width:600px){.hide-s{display:none}}

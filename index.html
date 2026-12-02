@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Крипто-монитор</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <h1>Крипто-монитор</h1>
+    <input id="q" type="search" placeholder="Найти монету" aria-label="Найти монету">
+    <select id="cur" aria-label="Валюта"><option value="usd">USD</option><option value="brl">BRL</option><option value="eur">EUR</option></select>
+    <span class="tabs"><button id="tAll" class="on">Все</button> <button id="tFav">Избранное</button></span>
+  </header>
+  <p class="status" id="status" role="status">Загрузка…</p>
+  <div class="wrap">
+    <table>
+      <thead><tr><th></th><th data-k="market_cap_rank">Монета</th><th data-k="current_price">Цена</th><th data-k="price_change_percentage_24h_in_currency">24 ч</th><th class="hide-s" data-k="market_cap">Капитализация</th><th class="hide-s">7 дней</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
