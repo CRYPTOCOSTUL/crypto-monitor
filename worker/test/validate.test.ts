@@ -28,4 +28,8 @@ describe('validateInput', () => {
       expect(validateInput(c, '0x55d398326f99059fF775485246999027B3197955').ok).toBe(true);
     }
   });
+  it('служебные адреса не принимаются', () => {
+    expect(validateInput('eth', '0x0000000000000000000000000000000000000000').ok).toBe(false);
+    expect(validateInput('bsc', '0x000000000000000000000000000000000000dEaD').ok).toBe(false);
+  });
 });

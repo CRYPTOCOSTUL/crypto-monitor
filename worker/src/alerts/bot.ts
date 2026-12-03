@@ -1,5 +1,5 @@
 // bot.ts — обработка сообщений Telegram: адрес токена → проверка, /start, /list, /stop, /help, кнопки.
-import { validateInput } from '../validate';
+import { SPECIAL_ADDRESS_MESSAGE, isSpecialEvm, validateInput } from '../validate';
 import { cachedCheck } from '../check';
 import { detectChains, type DetectedChain } from '../sources/dexscreener';
 import { RateLimiter } from '../ratelimit';
@@ -86,6 +86,7 @@ async function checkOnChain(chatId: string, chain: Chain, address: string, other
 async function checkAddress(chatId: string, found: { kind: 'evm' | 'sol'; address: string }, d: BotDeps): Promise<void> {
   if (found.kind === 'sol') { await checkOnChain(chatId, 'sol', found.address, [], d); return; }
 
+  if (isSpecialEvm(found.address)) { await d.send(chatId, SPECIAL_ADDRESS_MESSAGE); return; }
   await d.typing?.(chatId);
   const chains = d.detect ? await d.detect(found.address) : null;
   if (chains && chains.length > 0) {

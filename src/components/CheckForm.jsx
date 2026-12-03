@@ -1,6 +1,6 @@
 // CheckForm — поле адреса, выбор сети, «Вставить из буфера» и кнопка «Проверить».
 import { useEffect, useRef, useState } from 'react';
-import { CHAINS, addressKind, chainLabel, isValidAddress, suggestChain } from '../lib/chains.js';
+import { CHAINS, addressKind, chainLabel, isSpecialAddress, isValidAddress, suggestChain } from '../lib/chains.js';
 import { detectChains } from '../lib/api.js';
 
 export default function CheckForm({ initialChain, initialAddress, onSubmit }) {
@@ -60,6 +60,10 @@ export default function CheckForm({ initialChain, initialAddress, onSubmit }) {
   function submit(e) {
     e.preventDefault();
     const a = address.trim();
+    if (isSpecialAddress(a)) {
+      setError('Это служебный адрес (нулевой или «сжигающий»), а не токен. Нужен адрес контракта токена.');
+      return;
+    }
     if (!isValidAddress(chain, a)) {
       setError(chain === 'sol'
         ? 'Адрес в сети Solana — это 32–44 символа из букв и цифр.'

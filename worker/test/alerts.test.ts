@@ -274,4 +274,12 @@ describe('extractAddress и verdictMessage', () => {
     expect(t).toContain('Деньги в пуле');
     expect(t).toContain('не гарантия');
   });
+
+  it('бот не проверяет нулевой адрес', async () => {
+    const kv = fakeKv(); const sent: string[] = [];
+    const deps: BotDeps = { store: new AlertStore(kv), send: async (_i, t) => { sent.push(t); },
+      check: async () => { throw new Error('не должно вызываться'); }, detect: async () => { throw new Error('нет'); } };
+    await handleMessage('1', '0x0000000000000000000000000000000000000000', deps);
+    expect(sent[0]).toContain('служебный адрес');
+  });
 });

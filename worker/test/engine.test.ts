@@ -127,4 +127,11 @@ describe('buildInput', () => {
       expect(ids(assess(clean({ ...big, liquidityUsd: null })))).not.toContain('established');
     });
   });
+
+  it('GoPlus ответил частично (прокси-контракт вроде USDC) — это не «нет данных»', () => {
+    const r = assess(clean({ canBlockSells: null, ownerRenounced: null, hiddenMint: null, canMint: null, liquidityLocked: null,
+      top10Percent: 23, liquidityUsd: 15_000_000, pairAgeHours: 24 * 2000, holders: 9_000_000 }));
+    expect(ids(r)).not.toContain('incomplete-data');
+    expect(r.level).toBe('low');
+  });
 });

@@ -13,6 +13,12 @@ export const CHAINS = [
 const EVM_RE = /^0x[0-9a-fA-F]{40}$/;
 const SOL_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
+// Нулевой и «сжигающий» адреса — служебные, это не токены
+export function isSpecialAddress(address) {
+  const a = (address || '').trim();
+  return /^0x0{40}$/.test(a) || /^0x0{36}dead$/i.test(a);
+}
+
 export function chainLabel(id) {
   const c = CHAINS.find((x) => x.id === id);
   return c ? c.label : id;
@@ -32,7 +38,7 @@ export function addressKind(address) {
 
 export function isValidAddress(chain, address) {
   const kind = addressKind(address);
-  if (!kind) return false;
+  if (!kind || isSpecialAddress(address)) return false;
   return chain === 'sol' ? kind === 'sol' : kind === 'evm';
 }
 

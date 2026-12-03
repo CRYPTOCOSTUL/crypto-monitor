@@ -27,4 +27,8 @@ describe('chains', () => {
     for (const id of ['arb', 'poly', 'op', 'avax']) expect(ids).toContain(id);
     expect(isValidAddress('arb', EVM)).toBe(true);
   });
+  it('не принимает нулевой адрес', () => {
+    expect(isValidAddress('eth', '0x0000000000000000000000000000000000000000')).toBe(false);
+    expect(isValidAddress('bsc', '0x000000000000000000000000000000000000dEaD')).toBe(false);
+  });
 });
