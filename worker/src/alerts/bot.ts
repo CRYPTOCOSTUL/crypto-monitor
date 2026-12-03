@@ -1,12 +1,14 @@
-// bot.ts — обработка сообщений Telegram: /start, /list, /stop, /help.
+// bot.ts — обработка сообщений Telegram: адрес токена → проверка, /start, /list, /stop, /help, кнопки.
 import { validateInput } from '../validate';
-import { runCheck } from '../check';
+import { cachedCheck } from '../check';
+import { detectChains, type DetectedChain } from '../sources/dexscreener';
+import { RateLimiter } from '../ratelimit';
 import type { Env } from '../env';
 import type { Chain, CheckResponse } from '../types';
 import { AlertStore, MAX_SUBS } from './store';
 import { isReliable, toSnapshot } from './diff';
-import { sendMessage } from './telegram';
-import { HELP, chainName, shortAddr, siteLink } from './text';
+import { answerCallback, sendMessage, sendTyping, type Markup } from './telegram';
+import { EVM_CHAINS, HELP, chainName, extractAddress, shortAddr, siteLink, verdictMessage } from './text';
 
 const LEVEL_LINE: Record<string, string> = {
   low: '🟢 низкий риск', medium: '🟡 средний риск', high: '🔴 высокий риск', unknown: '⚪ данных мало',
@@ -22,45 +24,103 @@ export function parseStartPayload(payload: string): { chain: Chain; address: str
 
 export interface BotDeps {
   store: AlertStore;
-  send: (chatId: string, text: string) => Promise<unknown>;
+  send: (chatId: string, text: string, markup?: Markup) => Promise<unknown>;
   check: (chain: Chain, address: string) => Promise<CheckResponse>;
+  detect?: (address: string) => Promise<DetectedChain[] | null>; // null — определить не удалось
+  answer?: (callbackId: string, text?: string) => Promise<unknown>;
+  typing?: (chatId: string) => Promise<unknown>;
+  allow?: (chatId: string) => boolean; // защита от слишком частых проверок
   siteUrl?: string;
 }
 
+// ---- Подписка на токен ----
+async function subscribe(chatId: string, chain: Chain, address: string, d: BotDeps): Promise<string> {
+  const res = await d.store.addSub(chatId, chain, address);
+  const name = `${shortAddr(address)} (${chainName(chain)})`;
+  if (res === 'limit') return `Можно следить максимум за ${MAX_SUBS} токенами. Освободите место командой /stop.`;
+  if (res === 'exists') return `Я уже слежу за токеном ${name}.`;
+
+  // Первая проверка сразу: покажем текущий вердикт и запомним его как точку отсчёта
+  let line = 'Исходное состояние запомню при ближайшей проверке (раз в 30 минут).';
+  try {
+    const r = await d.check(chain, address);
+    if (isReliable(r)) {
+      await d.store.putSnap(chain, address, toSnapshot(r));
+      line = `Сейчас: ${LEVEL_LINE[r.level]}${r.level !== 'unknown' ? `, оценка ${r.score} из 100` : ''}.`;
+    }
+  } catch { /* ничего, проверит cron */ }
+  const link = siteLink(d.siteUrl, chain, address);
+  return [`✅ Слежу за токеном ${name}.`, line, 'Напишу, если риск вырастет.', link].filter(Boolean).join('\n');
+}
+
+// ---- Проверка токена в известной сети ----
+function chainButtons(address: string, chains: Chain[]): Markup['inline_keyboard'] {
+  const rows: Markup['inline_keyboard'] = [];
+  for (let i = 0; i < chains.length; i += 2) {
+    rows.push(chains.slice(i, i + 2).map((c) => ({ text: chainName(c), callback_data: `c:${c}:${address}` })));
+  }
+  return rows;
+}
+
+async function checkOnChain(chatId: string, chain: Chain, address: string, others: Chain[], d: BotDeps): Promise<void> {
+  if (d.allow && !d.allow(chatId)) {
+    await d.send(chatId, 'Слишком много проверок подряд. Подождите минуту и попробуйте снова.');
+    return;
+  }
+  await d.typing?.(chatId);
+  let r: CheckResponse;
+  try {
+    r = await d.check(chain, address);
+  } catch {
+    await d.send(chatId, 'Не получилось выполнить проверку. Попробуйте ещё раз чуть позже.');
+    return;
+  }
+  const row = [{ text: '🔔 Следить', callback_data: `w:${chain}:${address}` }];
+  const link = siteLink(d.siteUrl, chain, address);
+  const keyboard: Markup['inline_keyboard'] = [link ? [...row, { text: '🌐 На сайте', url: link }] : row];
+  if (others.length) keyboard.push(...chainButtons(address, others));
+  await d.send(chatId, verdictMessage(r, others), { inline_keyboard: keyboard });
+}
+
+// ---- Сообщение с адресом ----
+async function checkAddress(chatId: string, found: { kind: 'evm' | 'sol'; address: string }, d: BotDeps): Promise<void> {
+  if (found.kind === 'sol') { await checkOnChain(chatId, 'sol', found.address, [], d); return; }
+
+  await d.typing?.(chatId);
+  const chains = d.detect ? await d.detect(found.address) : null;
+  if (chains && chains.length > 0) {
+    await checkOnChain(chatId, chains[0].chain, found.address, chains.slice(1).map((c) => c.chain), d);
+    return;
+  }
+  const text = chains === null
+    ? 'Не удалось определить сеть токена. Выберите её сами:'
+    : 'Я не нашёл этот токен на биржах ни в одной из сетей. Если он совсем новый, данных ещё нет. Можно проверить в конкретной сети:';
+  await d.send(chatId, text, { inline_keyboard: chainButtons(found.address, EVM_CHAINS) });
+}
+
+// ---- Текстовые сообщения и команды ----
 export async function handleMessage(chatId: string, text: string, d: BotDeps): Promise<void> {
   const m = /^\/(\w+)(?:@\w+)?\s*(.*)$/s.exec(text.trim());
-  if (!m) { await d.send(chatId, HELP); return; }
+
+  if (!m) {
+    const found = extractAddress(text);
+    if (found) await checkAddress(chatId, found, d); else await d.send(chatId, HELP);
+    return;
+  }
   const cmd = m[1].toLowerCase();
   const arg = m[2].trim();
 
   if (cmd === 'start') {
     if (!arg) { await d.send(chatId, HELP); return; }
     const t = parseStartPayload(arg);
-    if (!t) { await d.send(chatId, 'Не получилось разобрать токен из ссылки. Откройте сайт, проверьте токен и нажмите «Следить в Telegram» ещё раз.'); return; }
-    const res = await d.store.addSub(chatId, t.chain, t.address);
-    const name = `${shortAddr(t.address)} (${chainName(t.chain)})`;
-    if (res === 'limit') { await d.send(chatId, `Можно следить максимум за ${MAX_SUBS} токенами. Освободите место командой /stop.`); return; }
-    if (res === 'exists') { await d.send(chatId, `Я уже слежу за токеном ${name}.`); return; }
-
-    // Первая проверка сразу: покажем текущий вердикт и запомним его как точку отсчёта
-    let line = 'Исходное состояние запомню при ближайшей проверке (раз в 30 минут).';
-    try {
-      const r = await d.check(t.chain, t.address);
-      if (isReliable(r)) {
-        await d.store.putSnap(t.chain, t.address, toSnapshot(r));
-        line = `Сейчас: ${LEVEL_LINE[r.level]}${r.level !== 'unknown' ? `, оценка ${r.score} из 100` : ''}.`;
-      } else {
-        line = 'Исходное состояние запомню при ближайшей проверке (раз в 30 минут).';
-      }
-    } catch { /* ничего, проверит cron */ }
-    const link = siteLink(d.siteUrl, t.chain, t.address);
-    await d.send(chatId, [`✅ Слежу за токеном ${name}.`, line, 'Напишу, если риск вырастет.', link].filter(Boolean).join('\n'));
+    if (!t) { await d.send(chatId, 'Не получилось разобрать токен из ссылки. Пришлите мне адрес токена, и я его проверю.'); return; }
+    await d.send(chatId, await subscribe(chatId, t.chain, t.address, d));
     return;
   }
 
   if (cmd === 'list') {
     const subs = await d.store.getSubs(chatId);
-    if (!subs.length) { await d.send(chatId, 'Вы пока ни за чем не следите. Проверьте токен на сайте и нажмите «Следить в Telegram».'); return; }
+    if (!subs.length) { await d.send(chatId, 'Вы пока ни за чем не следите. Пришлите адрес токена и нажмите «Следить».'); return; }
     await d.send(chatId, ['Слежу за:', ...subs.map((s, i) => `${i + 1}. ${shortAddr(s.address)} (${chainName(s.chain)})`), '', 'Отписаться: /stop 1 или /stop all'].join('\n'));
     return;
   }
@@ -78,21 +138,50 @@ export async function handleMessage(chatId: string, text: string, d: BotDeps): P
     return;
   }
 
+  // /check <адрес> — то же, что просто прислать адрес
+  if (cmd === 'check') {
+    const found = extractAddress(arg);
+    if (found) await checkAddress(chatId, found, d); else await d.send(chatId, 'Пришлите адрес токена: /check 0x…');
+    return;
+  }
+
   await d.send(chatId, HELP);
 }
 
+// ---- Нажатия на кнопки ----
+export async function handleCallback(chatId: string, callbackId: string, data: string, d: BotDeps): Promise<void> {
+  await d.answer?.(callbackId);
+  const m = /^([wc]):(\w+):(\S+)$/.exec(data);
+  const v = m ? validateInput(m[2], m[3]) : null;
+  if (!m || !v || !v.ok) return;
+  if (m[1] === 'w') await d.send(chatId, await subscribe(chatId, v.chain, v.address, d));
+  else await checkOnChain(chatId, v.chain, v.address, [], d);
+}
+
+const checkLimiter = new RateLimiter(6); // не больше 6 проверок в минуту на один чат
+
 // Разбирает обновление Telegram и отвечает. Только личные чаты.
 export async function handleUpdate(update: unknown, env: Env, overrides: Partial<BotDeps> = {}): Promise<void> {
-  const msg = (update as any)?.message;
-  const text = msg?.text;
-  if (typeof text !== 'string' || msg?.chat?.type !== 'private') return;
-  const chatId = String(msg.chat.id);
+  const u = update as any;
   const token = env.TELEGRAM_BOT_TOKEN ?? '';
   const deps: BotDeps = {
     store: overrides.store ?? new AlertStore(env.ALERTS!),
-    send: overrides.send ?? ((id, t) => sendMessage(token, id, t)),
-    check: overrides.check ?? ((c, a) => runCheck(c, a, env)),
+    send: overrides.send ?? ((id, t, mk) => sendMessage(token, id, t, mk)),
+    check: overrides.check ?? (async (c, a) => (await cachedCheck(c, a, env)).result),
+    detect: overrides.detect ?? (async (a) => { try { return await detectChains(a); } catch { return null; } }),
+    answer: overrides.answer ?? ((id, t) => answerCallback(token, id, t)),
+    typing: overrides.typing ?? ((id) => sendTyping(token, id)),
+    allow: overrides.allow ?? ((id) => checkLimiter.check(id).ok),
     siteUrl: env.SITE_URL,
   };
-  await handleMessage(chatId, text, deps);
+
+  const cb = u?.callback_query;
+  if (cb && typeof cb.data === 'string' && cb.message?.chat?.type === 'private') {
+    await handleCallback(String(cb.message.chat.id), String(cb.id), cb.data, deps);
+    return;
+  }
+
+  const msg = u?.message;
+  if (typeof msg?.text !== 'string' || msg?.chat?.type !== 'private') return;
+  await handleMessage(String(msg.chat.id), msg.text, deps);
 }

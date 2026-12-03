@@ -3,6 +3,10 @@ export const CHAINS = [
   { id: 'eth', label: 'Ethereum', evm: true },
   { id: 'bsc', label: 'BNB Chain', evm: true },
   { id: 'base', label: 'Base', evm: true },
+  { id: 'arb', label: 'Arbitrum', evm: true },
+  { id: 'poly', label: 'Polygon', evm: true },
+  { id: 'op', label: 'Optimism', evm: true },
+  { id: 'avax', label: 'Avalanche', evm: true },
   { id: 'sol', label: 'Solana', evm: false },
 ];
 

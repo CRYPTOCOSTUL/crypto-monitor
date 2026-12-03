@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { diffSnapshots, isReliable, toSnapshot, type Snapshot } from '../src/alerts/diff';
 import { AlertStore, MAX_SUBS } from '../src/alerts/store';
-import { handleMessage, parseStartPayload, type BotDeps } from '../src/alerts/bot';
+import { handleCallback, handleMessage, parseStartPayload, type BotDeps } from '../src/alerts/bot';
+import { extractAddress, verdictMessage } from '../src/alerts/text';
 import { runAlerts } from '../src/alerts/cron';
 import type { KvLike } from '../src/env';
 import type { Chain, CheckResponse, Level } from '../src/types';
@@ -188,5 +189,89 @@ describe('runAlerts', () => {
     await runAlerts({}, { ...s.deps, send: async (chat: string) => (chat === '1' ? 'blocked' as const : 'ok' as const) });
     expect(await s.store.getSubs('1')).toHaveLength(0);
     expect(await s.store.getSubs('2')).toHaveLength(1);
+  });
+});
+
+describe('проверка адреса в боте', () => {
+  function env2(detect?: BotDeps['detect']) {
+    const kv = fakeKv();
+    const sent: { text: string; markup?: any }[] = [];
+    const deps: BotDeps = {
+      store: new AlertStore(kv),
+      send: async (_id, text, markup) => { sent.push({ text, markup }); },
+      check: async (chain) => resp({ chain, score: 31 }, 'medium'),
+      detect,
+      answer: async () => {},
+      siteUrl: 'https://example.com/app',
+    };
+    return { sent, deps };
+  }
+  const buttons = (m: any) => (m?.inline_keyboard ?? []).flat();
+
+  it('адрес в сообщении → вердикт и кнопки', async () => {
+    const { sent, deps } = env2(async () => [{ chain: 'bsc', liquidityUsd: 9 }]);
+    await handleMessage('1', `проверь ${ADDR} пожалуйста`, deps);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].text).toContain('Средний риск');
+    expect(sent[0].text).toContain('BNB Chain');
+    const cbs = buttons(sent[0].markup).map((b: any) => b.callback_data).filter(Boolean);
+    expect(cbs).toContain(`w:bsc:${ADDR}`);
+    expect(buttons(sent[0].markup).some((b: any) => String(b.url).includes('#/check/bsc/'))).toBe(true);
+  });
+  it('если токен в нескольких сетях — берёт главную и предлагает остальные', async () => {
+    const { sent, deps } = env2(async () => [{ chain: 'eth', liquidityUsd: 9 }, { chain: 'arb', liquidityUsd: 1 }]);
+    await handleMessage('1', ADDR, deps);
+    expect(sent[0].text).toContain('Ethereum');
+    expect(sent[0].text).toContain('Arbitrum');
+    expect(buttons(sent[0].markup).map((b: any) => b.callback_data)).toContain(`c:arb:${ADDR}`);
+  });
+  it('адрес Solana проверяется без определения сети', async () => {
+    const { sent, deps } = env2(async () => { throw new Error('не должно вызываться'); });
+    await handleMessage('1', 'So11111111111111111111111111111111111111112', deps);
+    expect(sent[0].text).toContain('Solana');
+  });
+  it('сеть не определилась — просит выбрать', async () => {
+    const { sent, deps } = env2(async () => null);
+    await handleMessage('1', ADDR, deps);
+    expect(sent[0].text).toContain('Выберите');
+    expect(buttons(sent[0].markup).length).toBeGreaterThanOrEqual(7);
+  });
+  it('токен нигде не найден — так и говорит', async () => {
+    const { sent, deps } = env2(async () => []);
+    await handleMessage('1', ADDR, deps);
+    expect(sent[0].text).toContain('не нашёл');
+  });
+  it('слишком частые проверки блокируются', async () => {
+    const { sent, deps } = env2(async () => [{ chain: 'bsc', liquidityUsd: 9 }]);
+    deps.allow = () => false;
+    await handleMessage('1', ADDR, deps);
+    expect(sent[0].text).toContain('Слишком много');
+  });
+  it('кнопка «Следить» подписывает, кнопка сети проверяет', async () => {
+    const { sent, deps } = env2();
+    await handleCallback('1', 'cb1', `w:bsc:${ADDR}`, deps);
+    expect(await deps.store.getSubs('1')).toHaveLength(1);
+    expect(sent[0].text).toContain('Слежу за токеном');
+    await handleCallback('1', 'cb2', `c:arb:${ADDR}`, deps);
+    expect(sent[1].text).toContain('Arbitrum');
+    await handleCallback('1', 'cb3', 'w:xxx:мусор', deps); // мусор игнорируется
+    expect(sent).toHaveLength(2);
+  });
+});
+
+describe('extractAddress и verdictMessage', () => {
+  it('находит адрес в тексте и в ссылке', () => {
+    expect(extractAddress(`смотри https://dexscreener.com/bsc/${ADDR} вот`)).toEqual({ kind: 'evm', address: ADDR });
+    expect(extractAddress('So11111111111111111111111111111111111111112')!.kind).toBe('sol');
+    expect(extractAddress('просто текст без адреса')).toBeNull();
+    expect(extractAddress('0x123')).toBeNull();
+  });
+  it('в вердикте есть оценка, флаги, факты и предупреждение', () => {
+    const r = resp({ score: 90, flags: [{ id: 'honeypot', severity: 'critical', title: 'Токен нельзя продать', explanation: '' }] }, 'high');
+    const t = verdictMessage(r);
+    expect(t).toContain('Высокий риск');
+    expect(t).toContain('🔴 Токен нельзя продать');
+    expect(t).toContain('Деньги в пуле');
+    expect(t).toContain('не гарантия');
   });
 });

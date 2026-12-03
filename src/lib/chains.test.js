@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { addressKind, isValidAddress, suggestChain } from './chains.js';
+import { CHAINS, addressKind, isValidAddress, suggestChain } from './chains.js';
 
 const EVM = '0x55d398326f99059fF775485246999027B3197955';
 const SOL = 'So11111111111111111111111111111111111111112';
@@ -21,5 +21,10 @@ describe('chains', () => {
     expect(suggestChain('sol', EVM)).toBe('eth');
     expect(suggestChain('bsc', EVM)).toBe('bsc');
     expect(suggestChain('bsc', 'abc')).toBe('bsc');
+  });
+  it('знает новые сети', () => {
+    const ids = CHAINS.map((c) => c.id);
+    for (const id of ['arb', 'poly', 'op', 'avax']) expect(ids).toContain(id);
+    expect(isValidAddress('arb', EVM)).toBe(true);
   });
 });

@@ -39,7 +39,9 @@ async function fetchPairs(address: string, dexChain?: string): Promise<any[]> {
   return pairs;
 }
 
-const CHAIN_ID: Record<Chain, string> = { eth: 'ethereum', bsc: 'bsc', base: 'base', sol: 'solana' };
+const CHAIN_ID: Record<Chain, string> = {
+  eth: 'ethereum', bsc: 'bsc', base: 'base', arb: 'arbitrum', poly: 'polygon', op: 'optimism', avax: 'avalanche', sol: 'solana',
+};
 
 export async function fetchDex(chain: Chain, address: string): Promise<SourceSignals> {
   const pairs: any[] = (await fetchPairs(address, CHAIN_ID[chain])).filter((p: any) => p?.chainId === CHAIN_ID[chain]);
@@ -55,7 +57,9 @@ export async function fetchDex(chain: Chain, address: string): Promise<SourceSig
 }
 
 // --- Определение сети по адресу (только EVM) ---
-const DEX_TO_CHAIN: Record<string, Chain> = { ethereum: 'eth', bsc: 'bsc', base: 'base' };
+const DEX_TO_CHAIN: Record<string, Chain> = {
+  ethereum: 'eth', bsc: 'bsc', base: 'base', arbitrum: 'arb', polygon: 'poly', optimism: 'op', avalanche: 'avax',
+};
 
 export interface DetectedChain { chain: Chain; liquidityUsd: number }
 

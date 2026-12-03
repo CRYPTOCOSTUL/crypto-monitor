@@ -23,4 +23,9 @@ describe('validateInput', () => {
     expect(validateInput('eth', '').ok).toBe(false);
     expect(validateInput(null, null).ok).toBe(false);
   });
+  it('принимает новые EVM-сети', () => {
+    for (const c of ['arb', 'poly', 'op', 'avax']) {
+      expect(validateInput(c, '0x55d398326f99059fF775485246999027B3197955').ok).toBe(true);
+    }
+  });
 });

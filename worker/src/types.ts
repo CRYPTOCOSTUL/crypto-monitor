@@ -1,6 +1,6 @@
 // types.ts — общие типы воркера.
 
-export type Chain = 'eth' | 'bsc' | 'base' | 'sol';
+export type Chain = 'eth' | 'bsc' | 'base' | 'arb' | 'poly' | 'op' | 'avax' | 'sol';
 export type Severity = 'critical' | 'serious' | 'medium' | 'info' | 'positive';
 export type Level = 'low' | 'medium' | 'high' | 'unknown';
 export type SourceStatus = 'ok' | 'fail' | 'n/a';

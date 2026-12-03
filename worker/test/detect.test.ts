@@ -15,4 +15,8 @@ describe('pickChains', () => {
     expect(pickChains([{ chainId: 'solana', liquidity: { usd: 9 } }, null as any])).toEqual([]);
     expect(pickChains(undefined as any)).toEqual([]);
   });
+  it('понимает новые сети', () => {
+    const r = pickChains([{ chainId: 'arbitrum', liquidity: { usd: 5 } }, { chainId: 'polygon', liquidity: { usd: 9 } }]);
+    expect(r.map((x) => x.chain)).toEqual(['poly', 'arb']);
+  });
 });

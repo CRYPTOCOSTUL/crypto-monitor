@@ -26,7 +26,7 @@ export default function CheckForm({ initialChain, initialAddress, onSubmit }) {
         if (ctl.signal.aborted) return;
         if (found === null) { setHint(''); return; }
         if (found.length === 0) {
-          setHint('Этот токен не нашёлся ни в одной сети (Ethereum, BNB Chain, Base). Проверьте адрес.');
+          setHint('Этот токен не нашёлся ни в одной из известных сетей. Проверьте адрес или выберите сеть вручную.');
           return;
         }
         if (!picked.current) setChain(found[0].chain);

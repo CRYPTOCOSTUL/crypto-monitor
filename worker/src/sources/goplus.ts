@@ -5,7 +5,7 @@ import type { Chain, SourceSignals } from '../types';
 import { getJson, postJson } from '../http';
 import { num, flag, isDead } from './util';
 
-const CHAIN_ID: Record<string, string> = { eth: '1', bsc: '56', base: '8453' };
+const CHAIN_ID: Record<string, string> = { eth: '1', bsc: '56', base: '8453', arb: '42161', poly: '137', op: '10', avax: '43114' };
 
 // Ключи GoPlus (необязательно): с ними лимит запросов выше. Хранятся как секреты воркера.
 export interface GoPlusCreds { appKey?: string; appSecret?: string }

@@ -6,6 +6,9 @@ import { num } from './util';
 
 const CHAIN_ID: Record<string, number> = { eth: 1, bsc: 56, base: 8453 };
 
+// Симуляцию покупки и продажи Honeypot.is делает не во всех сетях
+export const supportsHoneypot = (chain: Chain) => chain in CHAIN_ID;
+
 export async function fetchHoneypot(chain: Chain, address: string): Promise<SourceSignals> {
   const d = await getJson<any>(
     `https://api.honeypot.is/v2/IsHoneypot?address=${address}&chainID=${CHAIN_ID[chain]}`

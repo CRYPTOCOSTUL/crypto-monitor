@@ -3,15 +3,13 @@ import { validateInput } from './validate';
 import { TtlCache } from './cache';
 import { RateLimiter } from './ratelimit';
 import { detectChains, type DetectedChain } from './sources/dexscreener';
-import { runCheck } from './check';
+import { cachedCheck } from './check';
 import { handleUpdate } from './alerts/bot';
 import { runAlerts } from './alerts/cron';
 import type { Env, Ctx } from './env';
-import type { CheckResponse } from './types';
 
 export type { Env };
 
-const cache = new TtlCache<CheckResponse>(5 * 60 * 1000, 500);
 const detectCache = new TtlCache<DetectedChain[]>(5 * 60 * 1000, 500);
 const EVM_ADDR = /^0x[0-9a-fA-F]{40}$/;
 let limiter: RateLimiter | null = null;
@@ -111,15 +109,8 @@ export default {
       const v = validateInput(url.searchParams.get('chain'), url.searchParams.get('address'));
       if (!v.ok) return errorJson(400, 'bad_request', v.message, cors);
 
-      // Кэш
-      const key = `${v.chain}:${v.chain === 'sol' ? v.address : v.address.toLowerCase()}`;
-      const hit = cache.get(key);
-      if (hit) return json(hit, 200, { ...cors, 'x-cache': 'HIT' });
-
-      const result = await runCheck(v.chain, v.address, env);
-      const s = result.details.sources;
-      if (s.goplus === 'ok' || s.dexscreener === 'ok' || s.honeypot === 'ok') cache.set(key, result);
-      return json(result, 200, { ...cors, 'x-cache': 'MISS' });
+      const { result, hit } = await cachedCheck(v.chain, v.address, env);
+      return json(result, 200, { ...cors, 'x-cache': hit ? 'HIT' : 'MISS' });
     } catch {
       return errorJson(500, 'internal_error', 'Что-то пошло не так. Попробуйте ещё раз.', cors);
     }
