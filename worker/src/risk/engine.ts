@@ -128,7 +128,10 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
   }
 
   // Нет ключевых данных — «низкий риск» ставить нельзя.
-  const keyUnknown = input.isHoneypot === null || input.sellTax === null || input.liquidityUsd === null;
+  // canBlockSells и ownerRenounced приходят только от GoPlus: если их нет, этот источник не ответил.
+  const keyUnknown =
+    input.isHoneypot === null || input.sellTax === null || input.liquidityUsd === null ||
+    (input.canBlockSells === null && input.ownerRenounced === null);
   if (keyUnknown) {
     const forced = level === 'low';
     if (forced) { level = 'medium'; score = Math.max(score, levels.lowMax + 1); }

@@ -53,6 +53,12 @@ describe('assess', () => {
     expect(ids(r)).toContain('incomplete-data');
   });
 
+  it('GoPlus не ответил — низкий риск ставить нельзя', () => {
+    const r = assess(clean({ canBlockSells: null, ownerRenounced: null, hiddenMint: null, canMint: null, liquidityLocked: null, top10Percent: null }));
+    expect(r.level).toBe('medium');
+    expect(ids(r)).toContain('incomplete-data');
+  });
+
   it('нет ответов от источников — unknown', () => {
     const r = assess(clean({ sourcesOk: 0, tokenFound: false }));
     expect(r.level).toBe('unknown');
