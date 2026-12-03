@@ -7,3 +7,15 @@ compatibility_date = "2025-06-01"
 ALLOWED_ORIGINS = "https://cryptocostul.github.io,http://localhost:5173,http://localhost:4173"
 # Сколько запросов в минуту разрешено с одного IP
 RATE_LIMIT_PER_MIN = "30"
+# Адрес сайта: используется в ссылках из уведомлений
+SITE_URL = "https://cryptocostul.github.io/crypto-monitor"
+
+# Проверка токенов, за которыми следят: каждые 30 минут
+[triggers]
+crons = ["*/30 * * * *"]
+
+# Хранилище подписок. Раскомментируйте после команды `npx wrangler kv namespace create ALERTS`
+# и вставьте полученный id.
+[[kv_namespaces]]
+binding = "ALERTS"
+id = "94a959b8f5114e1a9188d1589415029c"

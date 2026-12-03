@@ -1,6 +1,7 @@
 // ResultCard — результат проверки: светофор, вердикт, главные флаги, подробности.
 import { useState } from 'react';
 import { chainLabel } from '../lib/chains.js';
+import { botLink } from '../lib/alerts.js';
 import {
   levelInfo, shortAddr, fmtUsd, fmtPercent, fmtAge, fmtBool, fmtCount, SOURCE_STATUS,
 } from '../lib/checkFormat.js';
@@ -81,7 +82,11 @@ export default function ResultCard({ data, isFav, onToggleFav }) {
         <button onClick={onToggleFav} aria-pressed={isFav}>
           {isFav ? '★ Убрать из избранного' : '☆ В избранное'}
         </button>
+        <a className="btn" href={botLink(data.chain, data.address)} target="_blank" rel="noopener noreferrer">
+          🔔 Следить в Telegram
+        </a>
       </div>
+      <p className="alert-note">Бот напишет, если у токена вырастет риск: упадёт ликвидность, вырастет налог или появится опасный признак.</p>
     </section>
   );
 }

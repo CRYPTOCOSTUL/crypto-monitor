@@ -39,4 +39,9 @@ describe('ResultCard', () => {
     expect(screen.queryByText(/оценка/)).toBeNull();
     expect(screen.getByText('★ Убрать из избранного')).toBeTruthy();
   });
+  it('даёт ссылку на Telegram-бота с сетью и адресом токена', () => {
+    render(<ResultCard data={data} isFav={false} onToggleFav={() => {}} />);
+    const link = screen.getByText(/Следить в Telegram/).closest('a');
+    expect(link.getAttribute('href')).toBe(`https://t.me/ourum_token_check_bot?start=bsc_${data.address}`);
+  });
 });

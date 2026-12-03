@@ -2,19 +2,14 @@
 import { validateInput } from './validate';
 import { TtlCache } from './cache';
 import { RateLimiter } from './ratelimit';
-import { fetchGoPlus } from './sources/goplus';
-import { fetchDex, detectChains, type DetectedChain } from './sources/dexscreener';
-import { fetchHoneypot } from './sources/honeypot';
-import { buildInput } from './risk/collect';
-import { assess } from './risk/engine';
-import type { Chain, CheckResponse, SourceSignals, SourceStatus } from './types';
+import { detectChains, type DetectedChain } from './sources/dexscreener';
+import { runCheck } from './check';
+import { handleUpdate } from './alerts/bot';
+import { runAlerts } from './alerts/cron';
+import type { Env, Ctx } from './env';
+import type { CheckResponse } from './types';
 
-export interface Env {
-  ALLOWED_ORIGINS?: string;
-  RATE_LIMIT_PER_MIN?: string;
-  GOPLUS_APP_KEY?: string;     // секрет (wrangler secret put GOPLUS_APP_KEY)
-  GOPLUS_APP_SECRET?: string;  // секрет (wrangler secret put GOPLUS_APP_SECRET)
-}
+export type { Env };
 
 const cache = new TtlCache<CheckResponse>(5 * 60 * 1000, 500);
 const detectCache = new TtlCache<DetectedChain[]>(5 * 60 * 1000, 500);
@@ -47,55 +42,25 @@ function corsHeaders(origin: string): Record<string, string> {
   };
 }
 
-async function runCheck(chain: Chain, address: string, env: Env): Promise<CheckResponse> {
-  const [gp, dx, hp] = await Promise.allSettled([
-    fetchGoPlus(chain, address, { appKey: env.GOPLUS_APP_KEY, appSecret: env.GOPLUS_APP_SECRET }),
-    fetchDex(chain, address),
-    chain === 'sol' ? Promise.resolve(null) : fetchHoneypot(chain, address),
-  ]);
-
-  // Причины сбоев пишем в журнал воркера (смотреть: npx wrangler tail)
-  const logFail = (name: string, r: PromiseSettledResult<unknown>) => {
-    if (r.status === 'rejected') console.warn(`[source-fail] ${name}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
-  };
-  logFail('goplus', gp); logFail('dexscreener', dx); if (chain !== 'sol') logFail('honeypot', hp);
-
-  const take = (r: PromiseSettledResult<SourceSignals | null>): SourceSignals | null =>
-    r.status === 'fulfilled' ? r.value : null;
-  const status = (r: PromiseSettledResult<unknown>, skipped = false): SourceStatus =>
-    skipped ? 'n/a' : r.status === 'fulfilled' ? 'ok' : 'fail';
-
-  const input = buildInput({
-    goplus: take(gp),
-    dex: take(dx),
-    honeypot: chain === 'sol' ? null : take(hp),
-  });
-  const risk = assess(input);
-
-  return {
-    chain,
-    address,
-    checkedAt: new Date().toISOString(),
-    score: risk.score,
-    level: risk.level,
-    flags: risk.flags,
-    details: {
-      liquidityUsd: input.liquidityUsd,
-      buyTax: input.buyTax,
-      sellTax: input.sellTax,
-      pairAgeHours: input.pairAgeHours,
-      holders: input.holders,
-      top10Percent: input.top10Percent,
-      ownerRenounced: input.ownerRenounced,
-      verified: input.verified,
-      sources: { goplus: status(gp), dexscreener: status(dx), honeypot: status(hp, chain === 'sol') },
-    },
-  };
-}
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: Ctx): Promise<Response> {
     const url = new URL(request.url);
+
+    // Вебхук Telegram: приходит от серверов Telegram (без Origin), защищён секретным заголовком
+    if (url.pathname === '/telegram/webhook' && request.method === 'POST') {
+      if (!env.TELEGRAM_WEBHOOK_SECRET || !env.TELEGRAM_BOT_TOKEN || !env.ALERTS) {
+        return errorJson(503, 'alerts_not_configured', 'Оповещения не настроены.');
+      }
+      if (request.headers.get('x-telegram-bot-api-secret-token') !== env.TELEGRAM_WEBHOOK_SECRET) {
+        return errorJson(403, 'forbidden', 'Нет доступа.');
+      }
+      let update: unknown = null;
+      try { update = await request.json(); } catch { /* пустой или битый запрос */ }
+      if (update) ctx.waitUntil(handleUpdate(update, env).catch((e) => console.warn(`[bot] ${e instanceof Error ? e.message : String(e)}`)));
+      return json({ ok: true });
+    }
+
     const origin = request.headers.get('origin');
     const allowed = allowedOrigins(env);
 
@@ -158,5 +123,10 @@ export default {
     } catch {
       return errorJson(500, 'internal_error', 'Что-то пошло не так. Попробуйте ещё раз.', cors);
     }
+  },
+
+  // Запускается по расписанию (Cron Trigger): перепроверка токенов, за которыми следят
+  async scheduled(_event: unknown, env: Env, ctx: Ctx): Promise<void> {
+    ctx.waitUntil(runAlerts(env).catch((e) => console.warn(`[cron] ${e instanceof Error ? e.message : String(e)}`)));
   },
 };

@@ -87,3 +87,7 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 @media (prefers-reduced-motion:reduce){.sk{animation:none}}
 
 .status.hint{font-size:14px}
+
+.actions .btn{display:inline-flex;align-items:center;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 10px;text-decoration:none;cursor:pointer}
+.actions .btn:hover{border-color:var(--accent)}
+.alert-note{font-size:13px;margin:8px 0 0;color:var(--mute)}

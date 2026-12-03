@@ -33,3 +33,23 @@ npx wrangler secret put GOPLUS_APP_SECRET
 ## Правила оценки
 
 Пороги и веса лежат в `src/risk/rules.json`, логика в `src/risk/engine.ts`.
+
+
+## Оповещения в Telegram
+
+Как работает: на сайте у токена кнопка «Следить в Telegram» открывает бота со ссылкой `?start=<сеть>_<адрес>`.
+Бот запоминает подписку (Cloudflare KV), а Cron Trigger раз в 30 минут перепроверяет токены
+(по 8 за запуск, самые давно проверенные) и пишет в Telegram, если риск вырос,
+ликвидность упала больше чем вдвое, налог вырос на 5+ пунктов или появился серьёзный признак.
+Неполные данные (GoPlus или DexScreener не ответили) не сравниваются, чтобы не было ложных тревог.
+
+Настройка (один раз):
+
+```
+npx wrangler kv namespace create ALERTS        # в wrangler.toml раскомментировать [[kv_namespaces]] и вставить id
+npx wrangler secret put TELEGRAM_BOT_TOKEN     # токен от @BotFather
+npx wrangler secret put TELEGRAM_WEBHOOK_SECRET  # любая случайная строка, например из: openssl rand -hex 16
+npx wrangler deploy
+```
+
+Затем один раз сообщить Telegram адрес вебхука (см. инструкцию в чате).
