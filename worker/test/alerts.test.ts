@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { confirmLiquidityDrop, diffSnapshots, isReliable, toSnapshot, type Snapshot } from '../src/alerts/diff';
+import { SNAP_VERSION, confirmLiquidityDrop, diffSnapshots, isReliable, toSnapshot, type Snapshot } from '../src/alerts/diff';
 import { AlertStore, MAX_SUBS } from '../src/alerts/store';
 import { handleCallback, handleMessage, parseStartPayload, type BotDeps } from '../src/alerts/bot';
 import { extractAddress, portfolioMessage, verdictMessage } from '../src/alerts/text';
@@ -211,7 +211,7 @@ describe('runAlerts', () => {
 });
 
 describe('частота перепроверок и повторы', () => {
-  const at = (minAgo: number, level: Level) => snap({ level, v: 2, checkedAt: new Date(Date.now() - minAgo * 60_000).toISOString() });
+  const at = (minAgo: number, level: Level) => snap({ level, v: SNAP_VERSION, checkedAt: new Date(Date.now() - minAgo * 60_000).toISOString() });
   it('спокойный токен реже перепроверяется, рискованный чаще', () => {
     const now = Date.now();
     expect(isDue(at(60, 'low'), now)).toBe(false);

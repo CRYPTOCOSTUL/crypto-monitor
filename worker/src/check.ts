@@ -93,7 +93,7 @@ const cache = new TtlCache<CheckResponse>(5 * 60 * 1000, 500);
 // Второй уровень кэша — в KV: общий для всех экземпляров воркера, 15 минут.
 const SHARED_TTL = 15 * 60;
 // Версия модели оценки: при её смене старые ответы из общего кэша не отдаются (увеличивать вместе с SNAP_VERSION)
-const MODEL_VERSION = 3;
+const MODEL_VERSION = 4;
 export async function cachedCheck(chain: Chain, address: string, env: Env): Promise<{ result: CheckResponse; hit: boolean }> {
   const key = `${chain}:${chain === 'sol' ? address : address.toLowerCase()}`;
   const hit = cache.get(key);

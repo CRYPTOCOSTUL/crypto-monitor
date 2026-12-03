@@ -187,6 +187,15 @@ describe('градуированная оценка', () => {
       expect(r.score).toBeGreaterThanOrEqual(90);
     }
   });
+  it('гигант вроде USDT: менять балансы может эмитент — это не критично; у обычного токена — критично', () => {
+    const giant = { ownerChangeBalance: true, liquidityUsd: 50_000_000, holders: 4_000_000, pairAgeHours: 24 * 800 };
+    const g = assess(clean(giant));
+    expect(g.level).not.toBe('high');
+    expect(ids(g)).toContain('owner-change-balance');
+    expect(assess(clean({ ownerChangeBalance: true, trustList: true })).level).not.toBe('high');
+    expect(assess(clean({ ownerChangeBalance: true })).level).toBe('high');
+    expect(assess(clean({ ...giant, hiddenMint: true })).level).toBe('high');
+  });
   it('GoPlus-список доверенных ослабляет обычные признаки, но не ловушку', () => {
     const base = { liquidityUsd: 400_000, pairAgeHours: 24 * 50, holders: 8000, ownerRenounced: false, canMint: true, isProxy: true };
     const plain = assess(clean(base)).score;

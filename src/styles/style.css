@@ -156,3 +156,4 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .hist-dot.risk-medium span[aria-hidden]{background:#d6a21f}
 .hist-dot.risk-high span[aria-hidden]{background:#d1453b}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.risk-cell a{text-decoration:none}

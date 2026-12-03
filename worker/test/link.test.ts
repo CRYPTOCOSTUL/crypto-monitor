@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { SNAP_VERSION } from '../src/alerts/diff';
 import { AlertStore } from '../src/alerts/store';
 import { createLinkCode, redeemLinkCode, sessionChat, endSession, normalizeCode, prettyCode, portfolioFor } from '../src/alerts/link';
 import { handleMessage, type BotDeps } from '../src/alerts/bot';
@@ -70,7 +71,7 @@ describe('запросы сайта', () => {
   it('полный путь: код → ключ → список → отвязка', async () => {
     const { call, store } = setup();
     await store.addSub('9', 'bsc', ADDR);
-    await store.putSnap('bsc', ADDR, { v: 2, level: 'high', score: 95, liquidityUsd: 1, buyTax: 0, sellTax: 0, bad: [{ id: 'honeypot', title: 'Токен нельзя продать' }], checkedAt: '2026-12-03T10:00:00Z' });
+    await store.putSnap('bsc', ADDR, { v: SNAP_VERSION, level: 'high', score: 95, liquidityUsd: 1, buyTax: 0, sellTax: 0, bad: [{ id: 'honeypot', title: 'Токен нельзя продать' }], checkedAt: '2026-12-03T10:00:00Z' });
     const code = await createLinkCode(store, '9');
 
     const r1 = await call('/portfolio/link', { method: 'POST', body: JSON.stringify({ code }) });

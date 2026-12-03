@@ -97,6 +97,9 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
     input.verified !== false &&
     (input.holders === null || input.holders >= t.establishedMinHolders);
   const established = bigAndOld || trust;
+  // Гигант: есть в списке доверенных у GoPlus или пул от $5 млн и 100 тыс. владельцев (USDT, USDC и подобные).
+  // У таких токенов централизованное управление балансами — часть устройства, а не признак мошенничества.
+  const major = trust || (bigAndOld && (input.liquidityUsd ?? 0) >= 5_000_000 && (input.holders ?? 0) >= 100_000);
   const soft = established ? ' У крупных, давно работающих токенов это обычное дело.' : '';
 
   const sigs: Sig[] = [];
@@ -149,8 +152,13 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
       'Создатель может незаметно напечатать любое количество токенов, и ваши обесценятся.', { critical: true });
   }
   if (input.ownerChangeBalance === true) {
-    add('owner-change-balance', 'contract', 0.9, 'Владелец может менять чужие балансы',
-      'Создатель способен списать или изменить количество токенов у любого кошелька.', { critical: true });
+    if (major) {
+      add('owner-change-balance', 'contract', 0.12, 'Эмитент может менять балансы',
+        'У крупных централизованных токенов (например, стейблкоинов) эмитент может заморозить или изъять средства по требованию закона. Для большинства людей это обычная практика, но помните об этом.');
+    } else {
+      add('owner-change-balance', 'contract', 0.9, 'Владелец может менять чужие балансы',
+        'Создатель способен списать или изменить количество токенов у любого кошелька.', { critical: true });
+    }
   }
   if (input.fakeToken === true) {
     add('fake-token', 'contract', 0.9, 'Подделка известного токена',

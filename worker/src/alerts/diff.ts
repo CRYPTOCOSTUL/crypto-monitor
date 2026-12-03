@@ -1,7 +1,7 @@
 // diff.ts — сравнение двух проверок одного токена: что изменилось к худшему.
 import type { CheckResponse, Level } from '../types';
 
-export const SNAP_VERSION = 2; // версия модели оценки: при смене старые снимки не сравниваем
+export const SNAP_VERSION = 3; // версия модели оценки: при смене старые снимки не сравниваем
 
 export interface Snapshot {
   v?: number;
