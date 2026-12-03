@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { diffSnapshots, isReliable, toSnapshot, type Snapshot } from '../src/alerts/diff';
+import { confirmLiquidityDrop, diffSnapshots, isReliable, toSnapshot, type Snapshot } from '../src/alerts/diff';
 import { AlertStore, MAX_SUBS } from '../src/alerts/store';
 import { handleCallback, handleMessage, parseStartPayload, type BotDeps } from '../src/alerts/bot';
 import { extractAddress, portfolioMessage, verdictMessage } from '../src/alerts/text';
@@ -47,10 +47,27 @@ describe('diffSnapshots', () => {
     expect(r).toHaveLength(1);
     expect(r[0]).toContain('Риск вырос');
   });
-  it('ликвидность упала больше чем вдвое', () => {
+  it('резкое падение ликвидности: сначала ждём подтверждения', () => {
+    const next = snap({ liquidityUsd: 1_000 });
+    confirmLiquidityDrop(snap(), next);
+    expect(next.liquidityUsd).toBe(100_000);
+    expect(next.liqSuspect).toBe(true);
+    expect(diffSnapshots(snap(), next)).toEqual([]);
+    // подтвердилось на следующей проверке
+    const again = snap({ liquidityUsd: 1_000 });
+    confirmLiquidityDrop(snap({ liqSuspect: true }), again);
+    expect(again.liquidityUsd).toBe(1_000);
+    expect(diffSnapshots(snap({ liqSuspect: true }), again)[0]).toContain('Деньги в пуле упали');
+    // вернулось в норму — метка снимается
+    const ok = snap();
+    confirmLiquidityDrop(snap({ liqSuspect: true }), ok);
+    expect(ok.liqSuspect === undefined).toBe(true);
+  });
+  it('ликвидность упала больше чем на 30%', () => {
     const r = diffSnapshots(snap(), snap({ liquidityUsd: 10_000 }));
     expect(r[0]).toContain('Деньги в пуле упали');
-    expect(diffSnapshots(snap(), snap({ liquidityUsd: 60_000 }))).toEqual([]);
+    expect(diffSnapshots(snap(), snap({ liquidityUsd: 60_000 }))[0]).toContain('Деньги в пуле упали');   // −40%
+    expect(diffSnapshots(snap(), snap({ liquidityUsd: 80_000 }))).toEqual([]);                          // −20%
   });
   it('налог на продажу вырос на 5+ пунктов', () => {
     expect(diffSnapshots(snap(), snap({ sellTax: 20 }))[0]).toContain('Налог на продажу вырос');

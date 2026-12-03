@@ -123,3 +123,21 @@ export async function geckoMarket(chain: Chain, address: string): Promise<Source
     priceChange24h: num(top?.attributes?.price_change_percentage?.h24),
   };
 }
+
+// Свежие пулы сети (GeckoTerminal /new_pools): токены, которые только что вышли на рынок.
+export interface NewPool { chain: Chain; address: string; name: string; liquidityUsd: number; createdAt: number }
+
+export async function geckoNewPools(chain: Chain): Promise<NewPool[]> {
+  const net = NETWORK[chain];
+  if (!net) return [];
+  const d = await getGecko<any>(`/networks/${net}/new_pools?page=1`);
+  const out: NewPool[] = [];
+  for (const p of Array.isArray(d?.data) ? d.data : []) {
+    const id = String(p?.relationships?.base_token?.data?.id ?? '');          // вид «bsc_0x…»
+    const address = id.includes('_') ? id.slice(id.indexOf('_') + 1) : '';
+    const created = Date.parse(p?.attributes?.pool_created_at);
+    if (!address || !Number.isFinite(created)) continue;
+    out.push({ chain, address, name: String(p?.attributes?.name ?? '').slice(0, 40), liquidityUsd: Number(p?.attributes?.reserve_in_usd) || 0, createdAt: created });
+  }
+  return out;
+}

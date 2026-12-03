@@ -12,13 +12,14 @@ export interface Snapshot {
   sellTax: number | null;
   bad: { id: string; title: string }[]; // критичные и серьёзные признаки
   checkedAt: string;
+  liqSuspect?: boolean; // в прошлую проверку ликвидность резко упала: ждём подтверждения следующей проверкой
   alert?: { sig: string; at: number }; // последнее отправленное оповещение (для защиты от повторов)
 }
 
 const RANK: Partial<Record<Level, number>> = { low: 0, medium: 1, high: 2 };
 const LEVEL_TEXT: Record<string, string> = { low: '🟢 низкий', medium: '🟡 средний', high: '🔴 высокий' };
 
-export const LIQ_DROP_RATIO = 0.5;  // ликвидность упала более чем вдвое
+export const LIQ_DROP_RATIO = 0.7;  // ликвидность упала больше чем на 30%
 export const TAX_JUMP_POINTS = 5;   // налог вырос минимум на 5 процентных пунктов
 
 const usd = (v: number) => '$' + Math.round(v).toLocaleString('en-US');
@@ -69,4 +70,25 @@ export function diffSnapshots(prev: Snapshot, next: Snapshot): string[] {
   for (const f of next.bad) if (!known.has(f.id)) out.push(`Новый признак риска: ${f.title}`);
 
   return out;
+}
+
+// Критичное изменение: пробивает тихие часы и режим «только критичное».
+// Риск стал высоким, пул упал больше чем наполовину или налог на продажу вырос до 30% и выше.
+export function isCriticalChange(prev: Snapshot, next: Snapshot): boolean {
+  if (prev.level !== 'high' && next.level === 'high') return true;
+  if (prev.liquidityUsd !== null && prev.liquidityUsd > 0 && next.liquidityUsd !== null && next.liquidityUsd < prev.liquidityUsd * 0.5) return true;
+  if (next.sellTax !== null && next.sellTax >= 30 && (prev.sellTax === null || prev.sellTax < 30)) return true;
+  return false;
+}
+
+// Резкое падение ликвидности сразу не объявляем: источник данных мог смениться (например, DexScreener ответил 429 и взяли GeckoTerminal,
+// который считает пулы иначе). Первое падение запоминаем, оповещаем, только если оно подтвердилось следующей проверкой.
+// Меняет next на месте: пока не подтверждено, оставляет в снимке прежнюю ликвидность.
+export function confirmLiquidityDrop(prev: Snapshot, next: Snapshot): void {
+  const dropped = prev.liquidityUsd !== null && prev.liquidityUsd > 0 && next.liquidityUsd !== null
+    && next.liquidityUsd < prev.liquidityUsd * LIQ_DROP_RATIO;
+  if (dropped && !prev.liqSuspect) {
+    next.liquidityUsd = prev.liquidityUsd;
+    next.liqSuspect = true;
+  }
 }

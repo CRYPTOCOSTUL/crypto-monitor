@@ -120,6 +120,12 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .safety-form input{width:100%}
 .with-icon{display:inline-flex;align-items:center;gap:6px}
 .icon{flex:none}
+.guide h1{font-size:22px;margin:0 0 8px}
+.guide h2{font-size:17px;margin:20px 0 6px}
+.guide p,.guide li{line-height:1.5}
+.guide-table{overflow-x:auto;margin:8px 0}
+.guide-table table{border-collapse:collapse;width:100%;font-size:14px}
+.guide-table th,.guide-table td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 .flag-help{margin-top:4px}
 .flag-help summary{cursor:pointer;font-size:13px;color:var(--accent)}
 .flag-help p{margin:6px 0 0;font-size:14px;color:var(--ink)}

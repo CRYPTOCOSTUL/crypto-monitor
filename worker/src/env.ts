@@ -18,6 +18,10 @@ export interface Env {
   COINGECKO_API_KEY?: string;       // секрет (бесплатный Demo-ключ CoinGecko; снимает лимиты GeckoTerminal)
   TELEGRAM_BOT_TOKEN?: string;      // секрет (от @BotFather)
   TELEGRAM_WEBHOOK_SECRET?: string; // секрет (любая случайная строка)
+  BOT_USERNAME?: string;            // имя бота без @ (необязательно: иначе узнаю сам через getMe)
+  TOP_CHANNEL?: string;             // канал для рейтинга недели: @имя или числовой id (бот должен быть админом канала)
+  ADMIN_CHAT?: string;              // ваш числовой id в Telegram: туда приходят жалобы на скам
+  PRO_STARS?: string;               // цена Pro в Stars за 30 дней (по умолчанию 150; для теста поставьте 1)
   SITE_URL?: string;                // адрес сайта для ссылок в уведомлениях
   ALERTS?: KvLike;                  // хранилище подписок (KV)
 }
