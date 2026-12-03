@@ -48,6 +48,12 @@ const money = (v: number) => '$' + Math.round(v).toLocaleString('en-US');
 const pct = (v: number) => `${Math.round(v * 10) / 10}%`;
 
 const CAT_EMOJI: Record<string, string> = { low: '🟢', medium: '🟡', high: '🔴', unknown: '⚪' };
+// Вместо числа — слово: так понятнее, чем «0» (число видно на сайте)
+export function catWord(level: string, score: number): string {
+  if (level === 'unknown') return 'нет данных';
+  if (level === 'low') return score <= 5 ? 'без замечаний' : 'небольшие замечания';
+  return level === 'medium' ? 'есть замечания' : 'опасно';
+}
 
 export function verdictMessage(r: CheckResponse, others: Chain[] = []): string {
   const d = r.details;
@@ -64,7 +70,7 @@ export function verdictMessage(r: CheckResponse, others: Chain[] = []): string {
   const out: string[] = [head, `${shortAddr(r.address)} · ${chainName(r.chain)}`, ''];
   if (r.level !== 'unknown' && r.categories?.length) {
     out.push('По категориям:');
-    for (const c of r.categories) out.push(`${CAT_EMOJI[c.level] ?? '⚪'} ${c.title} — ${c.level === 'unknown' ? 'нет данных' : c.score}`);
+    for (const c of r.categories) out.push(`${CAT_EMOJI[c.level] ?? '⚪'} ${c.title} — ${catWord(c.level, c.score)}`);
     if (r.confidence) out.push(`Проверено показателей: ${r.confidence.known} из ${r.confidence.total}`);
     out.push('');
   }

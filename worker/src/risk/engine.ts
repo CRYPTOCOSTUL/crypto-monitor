@@ -62,8 +62,13 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
   const { thresholds: t, weights: w, levels, curves: c } = rules;
   const g = <K extends keyof RiskInput>(k: K): NonNullable<RiskInput[K]> | null => (input[k] ?? null) as NonNullable<RiskInput[K]> | null;
 
-  const known = KEY_FIELDS.filter((k) => input[k] !== null && input[k] !== undefined).length;
-  const confidence = { known, total: KEY_FIELDS.length };
+  // В Solana нет пробной покупки и продажи, «открытого кода» и блокировки пула в нашем понимании:
+  // эти показатели проверить нельзя в принципе, поэтому в «сколько проверено» их не считаем
+  const noSim = input.tradeSimulated === false;
+  const NA_ON_SOL = ['isHoneypot', 'sellTax', 'buyTax', 'verified', 'liquidityLocked'];
+  const keyFields = noSim ? KEY_FIELDS.filter((k) => !NA_ON_SOL.includes(k as string)) : KEY_FIELDS;
+  const known = keyFields.filter((k) => input[k] !== null && input[k] !== undefined).length;
+  const confidence = { known, total: keyFields.length };
   const noCats: CategoryScore[] = (Object.keys(CAT_TITLES) as CategoryId[]).map((id) => ({ id, title: CAT_TITLES[id], score: 0, level: 'unknown' }));
 
   if (input.sourcesOk === 0) {
@@ -210,8 +215,10 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
   }
   const top10 = g('top10Percent');
   if (top10 !== null) {
-    add('concentrated', 'holders', interp(c.top10Percent, top10), `Крупные кошельки держат ${pctText(top10)}`,
-      'Несколько кошельков владеют большей частью токенов и могут обвалить цену, продав всё сразу.');
+    // В Solana среди «крупных кошельков» часто служебные счета пулов и бирж, поэтому цифра завышена
+    add('concentrated', 'holders', interp(c.top10Percent, top10) * (noSim ? 0.5 : 1), `Крупные кошельки держат ${pctText(top10)}`,
+      'Несколько кошельков владеют большей частью токенов и могут обвалить цену, продав всё сразу.'
+      + (noSim ? ' В Solana сюда часто входят служебные счета бирж и пулов, поэтому цифра может быть завышена.' : ''));
   }
   const mine = Math.max(g('creatorPercent') ?? 0, g('ownerPercent') ?? 0);
   if (g('creatorPercent') !== null || g('ownerPercent') !== null) {

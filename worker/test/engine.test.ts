@@ -226,6 +226,23 @@ describe('крупные токены без лишних предупрежде
   });
 });
 
+describe('Solana', () => {
+  const sol = { tradeSimulated: false, isHoneypot: null, sellTax: null, buyTax: null, verified: null, liquidityLocked: null };
+  it('то, что в Solana проверить нельзя (налоги, «ловушка», открытый код, блокировка пула), не считается непроверенным', () => {
+    const r = assess(clean(sol));
+    expect(r.confidence).toEqual({ known: 7, total: 7 });
+  });
+  it('высокая доля крупных кошельков в Solana действует вдвое слабее', () => {
+    const evm = assess(clean({ top10Percent: 65 })).score;
+    const s = assess(clean({ ...sol, top10Percent: 65 })).score;
+    expect(s).toBeLessThan(evm);
+  });
+  it('JUP-подобный токен (много держателей, 65% у крупных) — низкий риск', () => {
+    const r = assess(clean({ ...sol, top10Percent: 64.6, holders: 825_000, liquidityUsd: 2_900_000, pairAgeHours: 24 * 700, liquidityLocked: null, ownerRenounced: true, verified: null }));
+    expect(r.level).toBe('low');
+  });
+});
+
 describe('категории и уверенность', () => {
   it('возвращает пять категорий', () => {
     const r = assess(clean());

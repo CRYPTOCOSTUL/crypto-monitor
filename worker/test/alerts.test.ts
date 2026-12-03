@@ -317,10 +317,11 @@ describe('extractAddress и verdictMessage', () => {
     ], confidence: { known: 9, total: 12 } }, 'medium');
     const t = verdictMessage(r);
     expect(t).toContain('По категориям:');
-    expect(t).toContain('🟢 Контракт — 9');
-    expect(t).toContain('🔴 Ликвидность — 55');
+    expect(t).toContain('🟢 Контракт — небольшие замечания');
+    expect(t).toContain('🔴 Ликвидность — опасно');
     expect(t).toContain('⚪ Держатели — нет данных');
     expect(t).toContain('Проверено показателей: 9 из 12');
+    expect(verdictMessage(resp({ categories: [{ id: 'contract', title: 'Контракт', score: 0, level: 'low' }, { id: 'holders', title: 'Держатели', score: 30, level: 'medium' }] }))).toContain('🟢 Контракт — без замечаний');
   });
   it('без категорий (старый ответ) вердикт не ломается', () => {
     const t = verdictMessage(resp());

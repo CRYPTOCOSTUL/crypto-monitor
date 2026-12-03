@@ -52,7 +52,8 @@ describe('ResultCard', () => {
     ], confidence: { known: 9, total: 12 } };
     render(<ResultCard data={withCats} isFav={false} onToggleFav={() => {}} />);
     expect(screen.getByText('Контракт')).toBeTruthy();
-    expect(screen.getByText('70')).toBeTruthy();
+    expect(screen.getByText('опасно')).toBeTruthy();
+    expect(screen.getByText('небольшие замечания')).toBeTruthy();
     expect(screen.getByText('нет данных')).toBeTruthy();
     expect(screen.getByText(/Проверено показателей: 9 из 12/)).toBeTruthy();
   });

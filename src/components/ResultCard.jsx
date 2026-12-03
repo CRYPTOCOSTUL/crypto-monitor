@@ -8,6 +8,12 @@ import {
 
 const MAIN_FLAGS = 5;
 const LEVEL_WORD = { low: 'низкий', medium: 'средний', high: 'высокий', unknown: 'нет данных' };
+// Вместо числа — слово: понятнее, чем «0» (число видно во всплывающей подсказке)
+export function catWord(level, score) {
+  if (level === 'unknown') return 'нет данных';
+  if (level === 'low') return score <= 5 ? 'без замечаний' : 'небольшие замечания';
+  return level === 'medium' ? 'есть замечания' : 'опасно';
+}
 
 export default function ResultCard({ data, isFav, onToggleFav }) {
   const [copied, setCopied] = useState(false);
@@ -50,7 +56,7 @@ export default function ResultCard({ data, isFav, onToggleFav }) {
               <span className="cat-bar" role="img" aria-label={`${c.title}: ${LEVEL_WORD[c.level] ?? c.level}`}>
                 <span className="cat-fill" style={{ width: c.level === 'unknown' ? 0 : `${Math.max(3, c.score)}%` }} />
               </span>
-              <span className="cat-score">{c.level === 'unknown' ? 'нет данных' : c.score}</span>
+              <span className="cat-score" title={c.level === 'unknown' ? undefined : `${c.score} из 100`}>{catWord(c.level, c.score)}</span>
             </div>
           ))}
           {data.confidence && (
