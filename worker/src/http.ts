@@ -1,5 +1,5 @@
 // http.ts — запросы JSON с таймаутом.
-async function request<T>(url: string, init: RequestInit, timeoutMs: number): Promise<T> {
+async function request<T>(url: string, init: RequestInit & { cf?: unknown }, timeoutMs: number): Promise<T> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
@@ -11,8 +11,11 @@ async function request<T>(url: string, init: RequestInit, timeoutMs: number): Pr
   }
 }
 
-export function getJson<T = unknown>(url: string, timeoutMs = 6000, headers: Record<string, string> = {}): Promise<T> {
-  return request<T>(url, { headers: { accept: 'application/json', ...headers } }, timeoutMs);
+// cacheSec > 0 — просим Cloudflare закэшировать ответ в сети (общий кэш для всех экземпляров воркера)
+export function getJson<T = unknown>(url: string, timeoutMs = 6000, headers: Record<string, string> = {}, cacheSec = 0): Promise<T> {
+  const init: RequestInit & { cf?: unknown } = { headers: { accept: 'application/json', ...headers } };
+  if (cacheSec > 0) init.cf = { cacheEverything: true, cacheTtl: cacheSec };
+  return request<T>(url, init, timeoutMs);
 }
 
 export function postJson<T = unknown>(url: string, body: unknown, timeoutMs = 6000): Promise<T> {

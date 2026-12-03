@@ -45,14 +45,15 @@ async function gpGet(url: string, c: GoPlusCreds): Promise<any> {
   const h = await authHeaders(c);
   const bearer = h.authorization;
   const attempts: Array<Record<string, string>> = [];
-  if (bearer) { attempts.push(h); attempts.push({ authorization: bearer.replace(/^Bearer /, '') }); }
+  // Практика показала: GoPlus принимает токен без слова Bearer. Его пробуем первым.
+  if (bearer) { attempts.push({ authorization: bearer.replace(/^Bearer /, '') }); attempts.push(h); }
   attempts.push({});
   let last: any = null;
   for (let i = 0; i < attempts.length; i++) {
     last = await getJson<any>(url, 6000, attempts[i]);
     const code = last?.code;
     if (code === undefined || code === 1) {
-      if (i > 0 && bearer) console.log(`[goplus-auth] сработал вариант авторизации #${i}`);
+      if (i > 0 && bearer) console.log(`[goplus-auth] сработал запасной вариант авторизации #${i}`);
       return last;
     }
     if (code !== 4012 && code !== 4023 && code !== 4011) return last;

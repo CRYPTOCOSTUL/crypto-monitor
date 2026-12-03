@@ -14,8 +14,7 @@ SITE_URL = "https://cryptocostul.github.io/crypto-monitor"
 [triggers]
 crons = ["*/30 * * * *"]
 
-# Хранилище подписок. Раскомментируйте после команды `npx wrangler kv namespace create ALERTS`
-# и вставьте полученный id.
+# Хранилище подписок на оповещения (создано командой `npx wrangler kv namespace create ALERTS`)
 [[kv_namespaces]]
 binding = "ALERTS"
 id = "94a959b8f5114e1a9188d1589415029c"

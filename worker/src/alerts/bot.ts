@@ -43,14 +43,14 @@ export async function handleMessage(chatId: string, text: string, d: BotDeps): P
     if (res === 'exists') { await d.send(chatId, `Я уже слежу за токеном ${name}.`); return; }
 
     // Первая проверка сразу: покажем текущий вердикт и запомним его как точку отсчёта
-    let line = 'Первую проверку сделаю в ближайшие полчаса.';
+    let line = 'Исходное состояние запомню при ближайшей проверке (раз в 30 минут).';
     try {
       const r = await d.check(t.chain, t.address);
       if (isReliable(r)) {
         await d.store.putSnap(t.chain, t.address, toSnapshot(r));
         line = `Сейчас: ${LEVEL_LINE[r.level]}${r.level !== 'unknown' ? `, оценка ${r.score} из 100` : ''}.`;
       } else {
-        line = 'Данных пока недостаточно, проверю чуть позже.';
+        line = 'Исходное состояние запомню при ближайшей проверке (раз в 30 минут).';
       }
     } catch { /* ничего, проверит cron */ }
     const link = siteLink(d.siteUrl, t.chain, t.address);
