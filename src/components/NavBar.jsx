@@ -7,6 +7,10 @@ export default function NavBar() {
       <NavLink to="/" end className={({ isActive }) => (isActive ? 'on' : undefined)}>Монитор</NavLink>
       <NavLink to="/check" className={({ isActive }) => (isActive ? 'on' : undefined)}>Проверка токена</NavLink>
       <NavLink to="/safety" className={({ isActive }) => (isActive ? 'on' : undefined)}>Кошелёк и ссылка</NavLink>
+      <NavLink to="/compare" className={({ isActive }) => (isActive ? 'on' : undefined)}>Сравнение</NavLink>
+      <NavLink to="/whatif" className={({ isActive }) => (isActive ? 'on' : undefined)}>Что если</NavLink>
+      <NavLink to="/top" className={({ isActive }) => (isActive ? 'on' : undefined)}>Рейтинг</NavLink>
+      <NavLink to="/pro" className={({ isActive }) => (isActive ? 'on' : undefined)}>Pro</NavLink>
       <NavLink to="/guide" className={({ isActive }) => (isActive ? 'on' : undefined)}>Справка</NavLink>
       <NavLink to="/portfolio" className={({ isActive }) => (isActive ? 'on' : undefined)}>Мои токены</NavLink>
     </nav>

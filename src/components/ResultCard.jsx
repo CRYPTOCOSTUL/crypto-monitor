@@ -4,6 +4,7 @@ import { chainLabel } from '../lib/chains.js';
 import { botLink } from '../lib/alerts.js';
 import { tokenCardModel } from '../lib/shareCard.js';
 import ShareImageButton from './ShareImageButton.jsx';
+import ReportBox from './ReportBox.jsx';
 import {
   levelInfo, shortAddr, fmtUsd, fmtPercent, fmtAge, fmtBool, fmtCount, SOURCE_STATUS,
 } from '../lib/checkFormat.js';
@@ -123,6 +124,7 @@ export default function ResultCard({ data, isFav, onToggleFav }) {
           🔔 Следить в Telegram
         </a>
       </div>
+      <ReportBox chain={data.chain} address={data.address} />
       <p className="alert-note">Бот напишет, если у токена вырастет риск: упадёт ликвидность, вырастет налог или появится опасный признак.</p>
     </section>
   );

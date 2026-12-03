@@ -11,6 +11,8 @@ import { cachedCheck } from './check';
 import { handleUpdate } from './alerts/bot';
 import { runAlerts } from './alerts/cron';
 import { AlertStore } from './alerts/store';
+import { pickScam, prevWeekStart, sortedTop, weekLabel, weekStart } from './alerts/top';
+import { DEFAULT_AMOUNT, MAX_AMOUNT, MIN_AMOUNT, parseAmount, simulate } from './alerts/whatif';
 import { endSession, portfolioFor, redeemLinkCode, sessionChat } from './alerts/link';
 import type { Env, Ctx } from './env';
 
@@ -127,7 +129,7 @@ export default {
 
     try {
       if (url.pathname === '/health') return json({ ok: true }, 200, cors);
-      if (!['/check', '/detect', '/wallet', '/site'].includes(url.pathname)) return errorJson(404, 'not_found', 'Такого адреса нет.', cors);
+      if (!['/check', '/detect', '/wallet', '/site', '/top', '/reports', '/whatif'].includes(url.pathname)) return errorJson(404, 'not_found', 'Такого адреса нет.', cors);
 
       // Лимит запросов
       const perMin = Math.max(1, Number(env.RATE_LIMIT_PER_MIN) || 30);
@@ -137,6 +139,40 @@ export default {
       if (!rl.ok) {
         return errorJson(429, 'rate_limited', 'Слишком много запросов. Подождите немного и попробуйте снова.',
           { ...cors, 'retry-after': String(rl.retryAfterSec) });
+      }
+
+      // Рейтинг недели: прошлая неделя, а если её нет — текущая
+      if (url.pathname === '/top') {
+        if (!env.ALERTS) return errorJson(503, 'alerts_not_configured', 'Рейтинг пока недоступен.', cors);
+        const store = new AlertStore(env.ALERTS);
+        const now = Date.now();
+        let week = prevWeekStart(now), current = false;
+        let map = await store.getTop(week);
+        if (!Object.keys(map).length) { week = weekStart(now); current = true; map = await store.getTop(week); }
+        const all = sortedTop(map);
+        return json({ week, label: weekLabel(week), current, entries: all.slice(0, 10), scam: pickScam(all) }, 200, cors);
+      }
+
+      // Сколько жалоб на токен
+      if (url.pathname === '/reports') {
+        const rv = validateInput(url.searchParams.get('chain'), url.searchParams.get('address'));
+        if (!rv.ok) return errorJson(400, 'bad_request', rv.message, cors);
+        if (!env.ALERTS) return json({ count: 0 }, 200, cors);
+        return json({ count: await new AlertStore(env.ALERTS).reportCount(rv.chain, rv.address) }, 200, cors);
+      }
+
+      // «Что если вложить»: расчёт по результату проверки
+      if (url.pathname === '/whatif') {
+        const wv = validateInput(url.searchParams.get('chain'), url.searchParams.get('address'));
+        if (!wv.ok) return errorJson(400, 'bad_request', wv.message, cors);
+        const raw = url.searchParams.get('amount');
+        const amount = raw === null || raw === '' ? DEFAULT_AMOUNT : parseAmount(raw);
+        if (amount === null || amount < MIN_AMOUNT || amount > MAX_AMOUNT) {
+          return errorJson(400, 'bad_request', `Сумма должна быть от $${MIN_AMOUNT} до $${MAX_AMOUNT.toLocaleString('en-US')}.`, cors);
+        }
+        const { result } = await cachedCheck(wv.chain, wv.address, env);
+        if (result.level === 'unknown') return json({ chain: result.chain, address: result.address, level: 'unknown' }, 200, cors);
+        return json({ chain: result.chain, address: result.address, level: result.level, score: result.score, sim: simulate(amount, result) }, 200, cors);
       }
 
       // Проверка кошелька (EVM или Solana)

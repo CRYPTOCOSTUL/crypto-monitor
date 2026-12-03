@@ -219,14 +219,18 @@ async function reportCommand(chatId: string, arg: string, d: BotDeps): Promise<v
   const idx = parts.findIndex((t) => extractAddress(t) !== null);
   const found = idx >= 0 ? extractAddress(parts[idx]) : null;
   if (!found) { await d.send(chatId, 'Пришлите адрес токена и, если хотите, пару слов: /report 0x… что именно не так'); return; }
-  const comment = parts.filter((_, i) => i !== idx).join(' ').slice(0, 200);
+  await fileReport(chatId, found, undefined, parts.filter((_, i) => i !== idx).join(' ').slice(0, 200), d);
+}
+
+// Принимает жалобу. known — сеть, если она уже известна (например, из ссылки на сайте)
+async function fileReport(chatId: string, found: { kind: 'evm' | 'sol'; address: string }, known: Chain | undefined, comment: string, d: BotDeps): Promise<void> {
   const day = new Date((d.now ?? Date.now)()).toISOString().slice(0, 10);
   const capKey = `repcnt:${chatId}:${day}`;
   const used = Number(await d.store.getTemp(capKey)) || 0;
   if (used >= 5) { await d.send(chatId, 'На сегодня достаточно: можно отправить до 5 жалоб в сутки.'); return; }
   if (found.kind === 'evm' && isSpecialEvm(found.address)) { await d.send(chatId, 'Это служебный адрес, а не токен. Пришлите адрес скам-токена.'); return; }
   // Сеть определить не всегда удаётся (скам часто удаляют с бирж): тогда жалоба привязывается к адресу
-  const t = await resolveToken(found, d).catch(() => null);
+  const t = known ? { chain: known, address: found.address } : await resolveToken(found, d).catch(() => null);
   const chain = t?.chain ?? 'any';
   const where = t ? chainName(t.chain) : 'сеть не определена';
   const r = await d.store.addReport(chain, found.address, chatId);
@@ -314,6 +318,14 @@ export async function handleMessage(chatId: string, text: string, d: BotDeps): P
       return;
     }
     if (!arg) { await d.store.markKnown(chatId); await d.send(chatId, HELP); return; }
+    // Переходы с сайта: жалоба на токен в один клик и страница Pro
+    if (arg.startsWith('rp_')) {
+      const v = parseStartPayload(arg.slice(3));
+      if (!v) { await d.send(chatId, 'Не получилось разобрать токен из ссылки.'); return; }
+      await fileReport(chatId, { kind: v.chain === 'sol' ? 'sol' : 'evm', address: v.address }, v.chain, '', d);
+      return;
+    }
+    if (arg === 'pro') { await proCommand(chatId, d); return; }
     // Ссылка из группы: только показать вердикт, без подписки
     if (arg.startsWith('v_')) {
       const v = parseStartPayload(arg.slice(2));

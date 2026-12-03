@@ -5,6 +5,10 @@ import CheckPage from './pages/CheckPage.jsx';
 import PortfolioPage from './pages/PortfolioPage.jsx';
 import SafetyPage from './pages/SafetyPage.jsx';
 import GuidePage from './pages/GuidePage.jsx';
+import ComparePage from './pages/ComparePage.jsx';
+import WhatIfPage from './pages/WhatIfPage.jsx';
+import TopPage from './pages/TopPage.jsx';
+import ProPage from './pages/ProPage.jsx';
 
 // HashRouter: адреса вида #/check/bsc/0x… работают на GitHub Pages без настройки сервера.
 export default function App() {
@@ -17,6 +21,10 @@ export default function App() {
           <Route path="/check" element={<CheckPage />} />
           <Route path="/check/:chain/:address" element={<CheckPage />} />
           <Route path="/safety" element={<SafetyPage />} />
+          <Route path="/compare" element={<ComparePage />} />
+          <Route path="/whatif" element={<WhatIfPage />} />
+          <Route path="/top" element={<TopPage />} />
+          <Route path="/pro" element={<ProPage />} />
           <Route path="/guide" element={<GuidePage />} />
           <Route path="/portfolio" element={<PortfolioPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

@@ -16,7 +16,7 @@ export function classifyInput(text) {
   return { type: 'site', value: t };
 }
 
-async function get(path, params, { signal, baseUrl = API_URL } = {}) {
+export async function get(path, params, { signal, baseUrl = API_URL } = {}) {
   if (!baseUrl) throw new ApiError('unreachable', 'Адрес сервиса проверки не настроен.');
   let res;
   try {

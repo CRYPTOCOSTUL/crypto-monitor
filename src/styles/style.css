@@ -32,7 +32,7 @@ svg.spark{width:96px;height:28px;display:block;margin-left:auto}
 @media (max-width:600px){.hide-s{display:none}}
 
 /* ---------- Проверка токена ---------- */
-.nav{display:flex;gap:8px;margin-bottom:16px}
+.nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
 .nav a{padding:7px 12px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);text-decoration:none}
 .nav a.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .nav a:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
@@ -120,6 +120,21 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .safety-form input{width:100%}
 .with-icon{display:inline-flex;align-items:center;gap:6px}
 .icon{flex:none}
+.compare-form{display:grid;gap:12px;margin:12px 0}
+.token-field{display:grid;gap:6px}
+.token-field input{max-width:none;width:100%}
+.cmp-verdict{font-weight:600;margin:12px 0}
+.cmp-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.cmp-win{outline:2px solid var(--up)}
+.cmp-facts{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:8px 0}
+.cmp-facts dt{color:var(--mute)}
+.cmp-facts dd{margin:0;text-align:right}
+.cmp-cats{margin:12px 0}
+.top-list{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px}
+.top-list li{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.top-n{margin-left:auto;color:var(--mute)}
+.pro-table{margin:12px 0}
+.report-box{margin:10px 0 0;font-size:14px}
 .guide h1{font-size:22px;margin:0 0 8px}
 .guide h2{font-size:17px;margin:20px 0 6px}
 .guide p,.guide li{line-height:1.5}

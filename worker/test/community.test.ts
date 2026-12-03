@@ -110,3 +110,17 @@ describe('справка', () => {
     expect(last(sent)).toContain('https://example.com/app/#/guide');
   });
 });
+
+describe('переходы с сайта', () => {
+  it('/start rp_… принимает жалобу на токен сразу, без угадывания сети', async () => {
+    const { sent, deps } = setup({ detect: async () => [] });
+    await handleMessage('1', `/start rp_bsc_${A}`, deps);
+    expect(last(sent.filter((x) => x.chat === '1'))).toContain('жалоба принята');
+    expect(await deps.store.reportCount('bsc', A)).toBe(1);
+  });
+  it('/start pro показывает страницу Pro', async () => {
+    const { sent, deps } = setup({ proStars: 150, payLink: async () => 'https://t.me/$x' });
+    await handleMessage('1', '/start pro', deps);
+    expect(last(sent)).toContain('150 Stars');
+  });
+});
