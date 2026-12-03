@@ -55,3 +55,14 @@ describe('что если', () => {
     expect(whatifView({ level: 'unknown' }).unknown).toBe(true);
   });
 });
+
+import { getHistory } from './extra.js';
+describe('история', () => {
+  it('отдаёт точки; при ошибке или без адреса сервиса пусто', async () => {
+    globalThis.fetch = ok({ points: [{ d: '2026-01-01', l: 'low', s: 3 }] });
+    expect((await getHistory('bsc', '0x1', { baseUrl: 'https://w.example' })).length).toBe(1);
+    globalThis.fetch = vi.fn(async () => { throw new Error('offline'); });
+    expect(await getHistory('bsc', '0x1', { baseUrl: 'https://w.example' })).toEqual([]);
+    expect(await getHistory('bsc', '0x1', { baseUrl: '' })).toEqual([]);
+  });
+});

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { useMarkets } from '../hooks/useMarkets.js';
 import { loadCur, saveCur, loadFavs, saveFavs } from '../lib/storage.js';
 import CoinRow from '../components/CoinRow.jsx';
+import { useCoinRisk } from '../hooks/useCoinRisk.js';
 
 const COLUMNS = [
   { key: 'market_cap_rank', label: 'Монета', defaultDir: 1 },
@@ -20,6 +21,7 @@ export default function MonitorPage() {
   const [favs, setFavs] = useState(loadFavs);
 
   const { list, src, updatedAt, error, loading } = useMarkets(cur);
+  const risk = useCoinRisk(list);
 
   const rows = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -89,21 +91,25 @@ export default function MonitorPage() {
           <thead>
             <tr>
               <th></th>
-              {COLUMNS.map((col) => (
+              {COLUMNS.slice(0, 3).map((col) => (
                 <th key={col.key} className={col.hideSmall ? 'hide-s' : undefined} onClick={() => sortBy(col)}>
                   {col.label}
                 </th>
+              ))}
+              <th title="Светофор риска: только для токенов-контрактов">Риск</th>
+              {COLUMNS.slice(3).map((col) => (
+                <th key={col.key} className={col.hideSmall ? 'hide-s' : undefined} onClick={() => sortBy(col)}>{col.label}</th>
               ))}
               <th className="hide-s">7 дней</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((coin) => (
-              <CoinRow key={coin.id} coin={coin} cur={cur} isFav={favs.includes(coin.id)} onToggleFav={toggleFav} />
+              <CoinRow key={coin.id} coin={coin} cur={cur} isFav={favs.includes(coin.id)} onToggleFav={toggleFav} risk={risk[coin.symbol.toUpperCase()]} />
             ))}
             {!loading && rows.length === 0 && (
               <tr>
-                <td colSpan={6} style={{ textAlign: 'center', color: 'var(--mute)', padding: 28 }}>
+                <td colSpan={7} style={{ textAlign: 'center', color: 'var(--mute)', padding: 28 }}>
                   {onlyFav ? 'Нажмите ★ рядом с монетой, чтобы добавить её в избранное.' : 'Ничего не найдено.'}
                 </td>
               </tr>

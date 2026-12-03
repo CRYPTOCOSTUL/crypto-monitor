@@ -8,6 +8,7 @@ import { TtlCache } from './cache';
 import { RateLimiter } from './ratelimit';
 import { detectChains, type DetectedChain } from './sources/dexscreener';
 import { cachedCheck } from './check';
+import { readHistory } from './history';
 import { handleUpdate } from './alerts/bot';
 import { runAlerts } from './alerts/cron';
 import { AlertStore } from './alerts/store';
@@ -129,7 +130,7 @@ export default {
 
     try {
       if (url.pathname === '/health') return json({ ok: true }, 200, cors);
-      if (!['/check', '/detect', '/wallet', '/site', '/top', '/reports', '/whatif'].includes(url.pathname)) return errorJson(404, 'not_found', 'Такого адреса нет.', cors);
+      if (!['/check', '/detect', '/wallet', '/site', '/top', '/reports', '/whatif', '/history'].includes(url.pathname)) return errorJson(404, 'not_found', 'Такого адреса нет.', cors);
 
       // Лимит запросов
       const perMin = Math.max(1, Number(env.RATE_LIMIT_PER_MIN) || 30);
@@ -159,6 +160,14 @@ export default {
         if (!rv.ok) return errorJson(400, 'bad_request', rv.message, cors);
         if (!env.ALERTS) return json({ count: 0 }, 200, cors);
         return json({ count: await new AlertStore(env.ALERTS).reportCount(rv.chain, rv.address) }, 200, cors);
+      }
+
+      // История риска токена за 30 дней
+      if (url.pathname === '/history') {
+        const hv = validateInput(url.searchParams.get('chain'), url.searchParams.get('address'));
+        if (!hv.ok) return errorJson(400, 'bad_request', hv.message, cors);
+        if (!env.ALERTS) return json({ points: [] }, 200, cors);
+        return json({ points: await readHistory(env.ALERTS, hv.chain, hv.address) }, 200, cors);
       }
 
       // «Что если вложить»: расчёт по результату проверки

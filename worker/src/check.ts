@@ -4,6 +4,7 @@ import { fetchGoPlus } from './sources/goplus';
 import { fetchDex } from './sources/dexscreener';
 import { fetchHoneypot, supportsHoneypot } from './sources/honeypot';
 import { TtlCache } from './cache';
+import { recordHistory } from './history';
 import { buildInput } from './risk/collect';
 import { assess } from './risk/engine';
 import type { Env } from './env';
@@ -112,6 +113,7 @@ export async function cachedCheck(chain: Chain, address: string, env: Env): Prom
   const s = result.details.sources;
   if (s.goplus === 'ok' || s.dexscreener === 'ok' || s.honeypot === 'ok') {
     cache.set(key, result);
+    if (env.ALERTS) await recordHistory(env.ALERTS, chain, address, result.level, result.score);
     // Кладём в общий кэш только полный результат, чтобы неполный не прилипал на 15 минут
     if (env.ALERTS && s.goplus === 'ok' && s.dexscreener === 'ok') {
       try { await env.ALERTS.put(kvKey, JSON.stringify(result), { expirationTtl: SHARED_TTL }); } catch { /* не страшно */ }

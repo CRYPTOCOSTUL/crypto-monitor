@@ -2,8 +2,19 @@
 import { memo } from 'react';
 import { money, big, pct } from '../lib/format.js';
 import Sparkline from './Sparkline.jsx';
+import { Link } from 'react-router-dom';
+import { contractFor } from '../lib/coinRisk.js';
+import { LEVELS } from '../lib/checkFormat.js';
 
-function CoinRow({ coin, cur, isFav, onToggleFav }) {
+function RiskCell({ coin, risk }) {
+  const c = contractFor(coin.symbol);
+  if (!c) return <span className="risk-na" title="Основная монета сети: у неё нет контракта, проверять нечего">—</span>;
+  if (!risk) return <span className="risk-na" title="Проверяем…">…</span>;
+  const info = LEVELS[risk.l] || LEVELS.unknown;
+  return <Link to={`/check/${c.chain}/${c.address}`} title={`${info.label}, оценка ${risk.s} из 100`} aria-label={`Риск: ${info.label}`}>{info.emoji}</Link>;
+}
+
+function CoinRow({ coin, cur, isFav, onToggleFav, risk }) {
   const ch = coin.price_change_percentage_24h_in_currency;
   const s = coin.sparkline_in_7d && coin.sparkline_in_7d.price;
   const sUp = s && s[s.length - 1] >= s[0];
@@ -28,6 +39,7 @@ function CoinRow({ coin, cur, isFav, onToggleFav }) {
       </td>
       <td>{money(coin.current_price, cur)}</td>
       <td className={ch >= 0 ? 'up' : 'down'}>{pct(ch)}</td>
+      <td className="risk-cell"><RiskCell coin={coin} risk={risk} /></td>
       <td className="hide-s">{big(coin.market_cap, cur)}</td>
       <td className={`hide-s ${sUp ? 'up' : 'down'}`}><Sparkline points={s} /></td>
     </tr>

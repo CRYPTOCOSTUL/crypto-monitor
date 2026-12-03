@@ -16,3 +16,15 @@ export async function getReportCount(chain, address, opts = {}) {
     return 0;
   }
 }
+
+// История риска токена: [{ d: 'YYYY-MM-DD', l: уровень, s: оценка }], старые первыми. Ошибка = пустой список.
+export async function getHistory(chain, address, opts = {}) {
+  if (!(opts.baseUrl ?? API_URL)) return [];
+  try {
+    const r = await get('/history', { chain, address }, opts);
+    return Array.isArray(r && r.points) ? r.points : [];
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw e;
+    return [];
+  }
+}

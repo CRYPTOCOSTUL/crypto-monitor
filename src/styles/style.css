@@ -144,3 +144,15 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .flag-help{margin-top:4px}
 .flag-help summary{cursor:pointer;font-size:13px;color:var(--accent)}
 .flag-help p{margin:6px 0 0;font-size:14px;color:var(--ink)}
+
+.risk-cell{text-align:center}
+.risk-na{color:var(--mute)}
+.risk-history{margin:16px 0}
+.risk-history h2{font-size:15px;margin:0 0 6px}
+.hist-strip{list-style:none;margin:8px 0;padding:0;display:flex;gap:3px;align-items:flex-end;height:48px}
+.hist-dot{flex:1;max-width:18px;height:100%;display:flex;align-items:flex-end;border-radius:3px}
+.hist-dot span[aria-hidden]{display:block;width:100%;border-radius:3px;background:var(--mute)}
+.hist-dot.risk-low span[aria-hidden]{background:#2e9e5b}
+.hist-dot.risk-medium span[aria-hidden]{background:#d6a21f}
+.hist-dot.risk-high span[aria-hidden]{background:#d1453b}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
