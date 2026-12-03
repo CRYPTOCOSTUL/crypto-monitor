@@ -64,6 +64,13 @@ export class AlertStore {
     try { return JSON.parse(raw) as Snapshot; } catch { return null; }
   }
 
+  // Временные записи (коды привязки сайта, сессии): ключ → значение с временем жизни
+  setTemp(key: string, value: string, ttlSec: number): Promise<void> {
+    return this.kv.put(key, value, { expirationTtl: ttlSec });
+  }
+  getTemp(key: string): Promise<string | null> { return this.kv.get(key); }
+  delTemp(key: string): Promise<void> { return this.kv.delete(key); }
+
   putSnap(chain: Chain, address: string, snap: Snapshot): Promise<void> {
     return this.kv.put(`snap:${tokenKey(chain, address)}`, JSON.stringify(snap));
   }

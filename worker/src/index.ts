@@ -7,6 +7,8 @@ import { detectChains, type DetectedChain } from './sources/dexscreener';
 import { cachedCheck } from './check';
 import { handleUpdate } from './alerts/bot';
 import { runAlerts } from './alerts/cron';
+import { AlertStore } from './alerts/store';
+import { endSession, portfolioFor, redeemLinkCode, sessionChat } from './alerts/link';
 import type { Env, Ctx } from './env';
 
 export type { Env };
@@ -14,6 +16,7 @@ export type { Env };
 const detectCache = new TtlCache<DetectedChain[]>(5 * 60 * 1000, 500);
 const EVM_ADDR = /^0x[0-9a-fA-F]{40}$/;
 let limiter: RateLimiter | null = null;
+const linkLimiter = new RateLimiter(8); // попыток ввода кода в минуту с одного адреса
 let limiterSize = 0;
 
 function json(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
@@ -34,13 +37,47 @@ function allowedOrigins(env: Env): string[] {
 function corsHeaders(origin: string): Record<string, string> {
   return {
     'access-control-allow-origin': origin,
-    'access-control-allow-methods': 'GET, OPTIONS',
-    'access-control-allow-headers': 'content-type',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'content-type, authorization',
     'access-control-max-age': '86400',
     vary: 'Origin',
   };
 }
 
+
+const bearer = (req: Request) => (/^Bearer\s+(\S+)$/i.exec(req.headers.get('authorization') ?? '')?.[1] ?? '');
+
+async function handlePortfolio(request: Request, url: URL, env: Env, cors: Record<string, string>): Promise<Response> {
+  if (!env.ALERTS) return errorJson(503, 'alerts_not_configured', 'Оповещения не настроены.', cors);
+  const store = new AlertStore(env.ALERTS);
+
+  // POST /portfolio/link  {code} → {token}
+  if (url.pathname === '/portfolio/link' && request.method === 'POST') {
+    const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+    const rl = linkLimiter.check(ip);
+    if (!rl.ok) return errorJson(429, 'rate_limited', 'Слишком много попыток. Подождите минуту.', { ...cors, 'retry-after': String(rl.retryAfterSec) });
+    let code = '';
+    try { const b = (await request.json()) as { code?: unknown }; code = typeof b?.code === 'string' ? b.code : ''; } catch { /* пустое тело */ }
+    const token = await redeemLinkCode(store, code);
+    if (!token) return errorJson(400, 'bad_code', 'Код неверный или устарел. Отправьте боту /link и введите новый.', cors);
+    return json({ token }, 200, cors);
+  }
+
+  // GET /portfolio  (Authorization: Bearer <ключ>) → {items}
+  if (url.pathname === '/portfolio' && request.method === 'GET') {
+    const chatId = await sessionChat(store, bearer(request));
+    if (!chatId) return errorJson(401, 'unauthorized', 'Сайт не привязан к Telegram. Привяжите его заново.', cors);
+    return json({ items: await portfolioFor(store, chatId) }, 200, cors);
+  }
+
+  // POST /portfolio/unlink  (Authorization: Bearer <ключ>) — отозвать ключ
+  if (url.pathname === '/portfolio/unlink' && request.method === 'POST') {
+    await endSession(store, bearer(request));
+    return json({ ok: true }, 200, cors);
+  }
+
+  return errorJson(404, 'not_found', 'Такого адреса нет.', cors);
+}
 
 export default {
   async fetch(request: Request, env: Env, ctx: Ctx): Promise<Response> {
@@ -73,6 +110,16 @@ export default {
     }
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
+    // Сайт ↔ Telegram: привязка по коду и список слежения («Мои токены»)
+    if (url.pathname.startsWith('/portfolio')) {
+      try {
+        return await handlePortfolio(request, url, env, cors);
+      } catch {
+        return errorJson(500, 'internal_error', 'Что-то пошло не так. Попробуйте ещё раз.', cors);
+      }
+    }
+
     if (request.method !== 'GET') return errorJson(405, 'method_not_allowed', 'Поддерживаются только GET-запросы.', cors);
 
     try {

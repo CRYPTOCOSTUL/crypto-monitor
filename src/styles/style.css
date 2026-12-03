@@ -101,3 +101,17 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .actions .btn{display:inline-flex;align-items:center;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 10px;text-decoration:none;cursor:pointer}
 .actions .btn:hover{border-color:var(--accent)}
 .alert-note{font-size:13px;margin:8px 0 0;color:var(--mute)}
+
+.steps{margin:8px 0 12px;padding-left:20px;display:grid;gap:4px}
+.steps code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+.link-form{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.link-form input{max-width:200px;font-family:ui-monospace,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase}
+.pf-list{list-style:none;margin:12px 0;padding:0;display:grid;gap:8px}
+.pf-item{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:8px 10px;border-radius:6px;background:var(--bg);border-left:3px solid var(--line)}
+.pf-item.risk-low{border-left-color:var(--up)}
+.pf-item.risk-medium{border-left-color:var(--star)}
+.pf-item.risk-high{border-left-color:var(--down)}
+.pf-light{font-size:20px;line-height:1}
+.pf-main a{font-family:ui-monospace,Menlo,monospace;font-size:14px;color:var(--accent)}
+.pf-why{font-size:13px;color:var(--mute)}
+.pf-side{text-align:right;font-variant-numeric:tabular-nums}

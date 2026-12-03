@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { diffSnapshots, isReliable, toSnapshot, type Snapshot } from '../src/alerts/diff';
 import { AlertStore, MAX_SUBS } from '../src/alerts/store';
 import { handleCallback, handleMessage, parseStartPayload, type BotDeps } from '../src/alerts/bot';
-import { extractAddress, verdictMessage } from '../src/alerts/text';
+import { extractAddress, portfolioMessage, verdictMessage } from '../src/alerts/text';
 import { runAlerts, isDue } from '../src/alerts/cron';
 import type { KvLike } from '../src/env';
 import type { Chain, CheckResponse, Level } from '../src/types';
@@ -224,6 +224,42 @@ describe('частота перепроверок и повторы', () => {
     cur = resp(); await runAlerts({}, deps);         // вернулось в норму
     cur = resp({ score: 90 }, 'high'); await runAlerts({}, deps);   // то же самое снова
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe('/portfolio', () => {
+  const sub = (a: string, chain: Chain = 'bsc') => ({ chain, address: a, addedAt: '2026-12-01T00:00:00Z' });
+  const A = '0x1111111111111111111111111111111111111111', B = '0x2222222222222222222222222222222222222222', C = '0x3333333333333333333333333333333333333333';
+  it('считает токены по уровням и ставит самые рискованные первыми', () => {
+    const now = Date.now();
+    const t = portfolioMessage([
+      { sub: sub(A), snap: snap({ level: 'low', score: 4, checkedAt: new Date(now - 30 * 60000).toISOString() }) },
+      { sub: sub(B), snap: snap({ level: 'high', score: 95, bad: [{ id: 'honeypot', title: 'Токен нельзя продать' }], checkedAt: new Date(now - 5 * 3600000).toISOString() }) },
+      { sub: sub(C), snap: null },
+    ], now);
+    expect(t).toContain('В вашем списке 1 токен высокого риска из 3');
+    expect(t).toContain('🔴 высокий: 1 · 🟡 средний: 0 · 🟢 низкий: 1 · ⚪ ждут проверки: 1');
+    expect(t.indexOf('0x2222')).toBeLessThan(t.indexOf('0x1111'));
+    expect(t.indexOf('0x1111')).toBeLessThan(t.indexOf('0x3333'));
+    expect(t).toContain('95/100 · Токен нельзя продать (5 ч назад)');
+    expect(t).toContain('ещё не проверен');
+  });
+  it('если высокого риска нет — так и пишет; склоняет «токена»', () => {
+    const t = portfolioMessage([{ sub: sub(A), snap: snap() }, { sub: sub(B), snap: snap() }]);
+    expect(t).toContain('2 токена, высокого риска нет');
+  });
+  it('пустой список — подсказка', () => {
+    expect(portfolioMessage([])).toContain('Список пуст');
+  });
+  it('команда /portfolio читает сохранённые снимки и не делает новых проверок', async () => {
+    const kv = fakeKv(); const store = new AlertStore(kv); const sent: string[] = [];
+    await store.addSub('1', 'bsc', ADDR);
+    await store.putSnap('bsc', ADDR, snap({ level: 'medium', score: 40 }));
+    const deps: BotDeps = { store, send: async (_i, t) => { sent.push(t); },
+      check: async () => { throw new Error('не должно вызываться'); }, detect: async () => { throw new Error('нет'); } };
+    await handleMessage('1', '/portfolio', deps);
+    expect(sent[0]).toContain('🟡 средний: 1');
+    expect(sent[0]).toContain('40/100');
   });
 });
 

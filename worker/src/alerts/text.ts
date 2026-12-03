@@ -1,5 +1,7 @@
 // text.ts — тексты и ссылки для сообщений бота.
 import type { Chain, CheckResponse } from '../types';
+import type { Snapshot } from './diff';
+import type { Sub } from './store';
 
 const NAMES: Record<Chain, string> = {
   eth: 'Ethereum', bsc: 'BNB Chain', base: 'Base', arb: 'Arbitrum', poly: 'Polygon', op: 'Optimism', avax: 'Avalanche', sol: 'Solana',
@@ -34,6 +36,8 @@ export const HELP = [
   '',
   'Команды:',
   '/list — за чем я слежу',
+  '/portfolio — сводка по риску всех токенов из списка',
+  '/link — код, чтобы увидеть свой список на сайте',
   '/stop 2 — перестать следить за токеном №2 из списка',
   '/stop all — отписаться от всего',
   '/help — эта подсказка',
@@ -92,4 +96,42 @@ export function extractAddress(text: string): { kind: 'evm' | 'sol'; address: st
   const s = SOL_IN_TEXT.exec(text);
   if (s) return { kind: 'sol', address: s[0] };
   return null;
+}
+
+// ---- Сводка по списку слежения (/portfolio) ----
+function plural(n: number, one: string, few: string, many: string): string {
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+}
+const ago = (iso: string, now: number): string => {
+  const min = Math.max(0, Math.round((now - Date.parse(iso)) / 60000));
+  return min < 60 ? `${min} мин назад` : min < 48 * 60 ? `${Math.round(min / 60)} ч назад` : `${Math.round(min / 1440)} дн. назад`;
+};
+const ORDER: Record<string, number> = { high: 0, medium: 1, low: 2, unknown: 3 };
+
+export function portfolioMessage(items: { sub: Sub; snap: Snapshot | null }[], now = Date.now()): string {
+  if (!items.length) return 'Список пуст. Пришлите адрес токена и нажмите «Следить», и я соберу по нему сводку.';
+  const lvl = (i: { snap: Snapshot | null }) => (i.snap ? i.snap.level : 'unknown');
+  const count = (l: string) => items.filter((i) => lvl(i) === l).length;
+  const high = count('high'), medium = count('medium'), low = count('low'), wait = count('unknown');
+
+  const out: string[] = [];
+  out.push(high > 0
+    ? `⚠️ В вашем списке ${high} ${plural(high, 'токен', 'токена', 'токенов')} высокого риска из ${items.length}`
+    : `📊 В вашем списке ${items.length} ${plural(items.length, 'токен', 'токена', 'токенов')}, высокого риска нет`);
+  const parts = [`🔴 высокий: ${high}`, `🟡 средний: ${medium}`, `🟢 низкий: ${low}`];
+  if (wait) parts.push(`⚪ ждут проверки: ${wait}`);
+  out.push(parts.join(' · '), '');
+
+  const sorted = [...items].sort((a, b) => ORDER[lvl(a)] - ORDER[lvl(b)] || (b.snap?.score ?? 0) - (a.snap?.score ?? 0));
+  sorted.forEach((i, n) => {
+    const l = lvl(i);
+    const name = `${shortAddr(i.sub.address)} (${chainName(i.sub.chain)})`;
+    if (!i.snap) { out.push(`${n + 1}. ⚪ ${name} — ещё не проверен, проверю в ближайшие 30 минут`); return; }
+    const emoji = l === 'high' ? '🔴' : l === 'medium' ? '🟡' : l === 'low' ? '🟢' : '⚪';
+    const why = l !== 'low' && i.snap.bad.length ? ` · ${i.snap.bad[0].title}` : '';
+    out.push(`${n + 1}. ${emoji} ${name} — ${i.snap.score}/100${why} (${ago(i.snap.checkedAt, now)})`);
+  });
+  out.push('', 'Оценка по последней проверке. Подробности: пришлите адрес токена.', DISCLAIMER);
+  return out.join('\n');
 }

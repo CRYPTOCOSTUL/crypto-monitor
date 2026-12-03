@@ -1,4 +1,4 @@
-// bot.ts — обработка сообщений Telegram: адрес токена → проверка, /start, /list, /stop, /help, кнопки.
+// bot.ts — обработка сообщений Telegram: адрес токена → проверка, /start, /list, /portfolio, /stop, /help, кнопки.
 import { SPECIAL_ADDRESS_MESSAGE, isSpecialEvm, validateInput } from '../validate';
 import { cachedCheck } from '../check';
 import { detectChains, type DetectedChain } from '../sources/dexscreener';
@@ -7,8 +7,9 @@ import type { Env } from '../env';
 import type { Chain, CheckResponse } from '../types';
 import { AlertStore, MAX_SUBS } from './store';
 import { isReliable, toSnapshot } from './diff';
+import { createLinkCode, prettyCode } from './link';
 import { answerCallback, sendMessage, sendTyping, type Markup } from './telegram';
-import { EVM_CHAINS, HELP, chainName, extractAddress, shortAddr, siteLink, verdictMessage } from './text';
+import { EVM_CHAINS, HELP, chainName, extractAddress, portfolioMessage, shortAddr, siteLink, verdictMessage } from './text';
 
 const LEVEL_LINE: Record<string, string> = {
   low: '🟢 низкий риск', medium: '🟡 средний риск', high: '🔴 высокий риск', unknown: '⚪ данных мало',
@@ -123,6 +124,24 @@ export async function handleMessage(chatId: string, text: string, d: BotDeps): P
     const subs = await d.store.getSubs(chatId);
     if (!subs.length) { await d.send(chatId, 'Вы пока ни за чем не следите. Пришлите адрес токена и нажмите «Следить».'); return; }
     await d.send(chatId, ['Слежу за:', ...subs.map((s, i) => `${i + 1}. ${shortAddr(s.address)} (${chainName(s.chain)})`), '', 'Отписаться: /stop 1 или /stop all'].join('\n'));
+    return;
+  }
+
+  if (cmd === 'link') {
+    const code = await createLinkCode(d.store, chatId);
+    await d.send(chatId, [
+      `Код для сайта: ${prettyCode(code)}`,
+      '',
+      'Откройте на сайте раздел «Мои токены» и введите этот код. Он действует 10 минут и подходит один раз.',
+      'Никому его не показывайте: по нему сайт получит доступ к вашему списку слежения.',
+    ].join('\n'));
+    return;
+  }
+
+  if (cmd === 'portfolio' || cmd === 'p') {
+    const subs = await d.store.getSubs(chatId);
+    const items = await Promise.all(subs.map(async (sub) => ({ sub, snap: await d.store.getSnap(sub.chain, sub.address) })));
+    await d.send(chatId, portfolioMessage(items));
     return;
   }
 

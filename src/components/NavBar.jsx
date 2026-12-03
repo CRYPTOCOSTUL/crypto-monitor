@@ -1,4 +1,4 @@
-// NavBar — переключение между монитором и проверкой токена.
+// NavBar — переключение между монитором, проверкой токена и списком «Мои токены».
 import { NavLink } from 'react-router-dom';
 
 export default function NavBar() {
@@ -6,6 +6,7 @@ export default function NavBar() {
     <nav className="nav" aria-label="Разделы">
       <NavLink to="/" end className={({ isActive }) => (isActive ? 'on' : undefined)}>Монитор</NavLink>
       <NavLink to="/check" className={({ isActive }) => (isActive ? 'on' : undefined)}>Проверка токена</NavLink>
+      <NavLink to="/portfolio" className={({ isActive }) => (isActive ? 'on' : undefined)}>Мои токены</NavLink>
     </nav>
   );
 }
