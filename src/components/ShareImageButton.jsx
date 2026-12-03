@@ -15,7 +15,7 @@ export function ShareIcon() {
   );
 }
 
-export default function ShareImageButton({ model, text, label = 'Картинка' }) {
+export default function ShareImageButton({ model, text, label = 'Поделиться' }) {
   const [state, setState] = useState('idle');
   async function click() {
     setState('busy');

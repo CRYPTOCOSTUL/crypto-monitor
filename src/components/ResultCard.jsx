@@ -104,7 +104,7 @@ export default function ResultCard({ data, isFav, onToggleFav }) {
       </details>
 
       <div className="actions">
-        <button onClick={share}>{copied ? 'Ссылка скопирована' : 'Поделиться'}</button>
+        <button onClick={share}>{copied ? 'Ссылка скопирована' : 'Копировать ссылку'}</button>
         <ShareImageButton model={tokenCardModel(data)} text={`Проверка токена: ${info.verdict}`} />
         <button onClick={onToggleFav} aria-pressed={isFav}>
           {isFav ? '★ Убрать из избранного' : '☆ В избранное'}
