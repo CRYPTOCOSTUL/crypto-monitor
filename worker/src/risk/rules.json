@@ -1,5 +1,8 @@
 {
-  "levels": { "lowMax": 30, "mediumMax": 60 },
+  "levels": {
+    "lowMax": 30,
+    "mediumMax": 60
+  },
   "thresholds": {
     "sellTaxCritical": 30,
     "taxSerious": 10,
@@ -7,7 +10,11 @@
     "newPairHours": 24,
     "lowHolders": 100,
     "top10Percent": 50,
-    "oldPairDays": 30
+    "oldPairDays": 30,
+    "establishedLiquidityUsd": 5000000,
+    "establishedPairDays": 365,
+    "establishedMaxTax": 5,
+    "establishedMinHolders": 10000
   },
   "weights": {
     "serious": 25,

@@ -93,4 +93,38 @@ describe('buildInput', () => {
     const input = buildInput({ goplus, dex, honeypot: { found: true, sellTax: 12 } });
     expect(input.sellTax).toBe(12);
   });
+
+  describe('крупные токены', () => {
+    const big = { liquidityUsd: 50_000_000, pairAgeHours: 24 * 1000, holders: 1_000_000 };
+
+    it('права владельца и выпуск у крупного токена не дают жёлтый', () => {
+      const r = assess(clean({ ...big, ownerRenounced: false, canMint: true, liquidityLocked: null }));
+      expect(r.level).toBe('low');
+      expect(ids(r)).toContain('established');
+      expect(ids(r)).toContain('owner-active');
+      expect(r.flags.find((f) => f.id === 'owner-active')!.severity).toBe('medium');
+    });
+    it('заморозка адресов у крупного токена — не красный', () => {
+      const r = assess(clean({ ...big, canBlockSells: true }));
+      expect(r.level).not.toBe('high');
+      expect(r.flags.find((f) => f.id === 'blockable-sells')!.severity).toBe('medium');
+    });
+    it('у мелкого токена права владельца по-прежнему серьёзны', () => {
+      const r = assess(clean({ liquidityUsd: 200_000, pairAgeHours: 24 * 1000, ownerRenounced: false }));
+      expect(r.level).toBe('medium');
+      expect(r.flags.find((f) => f.id === 'owner-active')!.severity).toBe('serious');
+      expect(ids(r)).not.toContain('established');
+    });
+    it('ловушка и скрытый выпуск остаются красными даже при больших деньгах', () => {
+      expect(assess(clean({ ...big, isHoneypot: true })).level).toBe('high');
+      expect(assess(clean({ ...big, hiddenMint: true })).level).toBe('high');
+    });
+    it('высокий налог отменяет статус «крупного»', () => {
+      const r = assess(clean({ ...big, sellTax: 12, ownerRenounced: false }));
+      expect(ids(r)).not.toContain('established');
+    });
+    it('без данных о ликвидности статус «крупного» не даётся', () => {
+      expect(ids(assess(clean({ ...big, liquidityUsd: null })))).not.toContain('established');
+    });
+  });
 });

@@ -36,6 +36,17 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
     if (f.severity === 'critical') critical = true;
   };
 
+  // «Крупный и проверенный временем» токен (USDT, LINK, CAKE и т. п.): права владельца у таких
+  // токенов ожидаемы, поэтому предупреждения о них мягче. Ловушки и скрытый выпуск это не отменяет.
+  const established =
+    input.isHoneypot === false && input.hiddenMint !== true &&
+    input.liquidityUsd !== null && input.liquidityUsd >= t.establishedLiquidityUsd &&
+    input.pairAgeHours !== null && input.pairAgeHours >= t.establishedPairDays * 24 &&
+    input.sellTax !== null && input.sellTax <= t.establishedMaxTax &&
+    (input.buyTax ?? 0) <= t.establishedMaxTax &&
+    input.verified !== false &&
+    (input.holders === null || input.holders >= t.establishedMinHolders);
+
   // Критично
   if (input.isHoneypot === true) {
     add({ id: 'honeypot', severity: 'critical', title: 'Токен нельзя продать',
@@ -46,8 +57,13 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
       explanation: 'При продаже у вас заберут почти всю сумму в виде комиссии.' });
   }
   if (input.canBlockSells === true) {
-    add({ id: 'blockable-sells', severity: 'critical', title: 'Владелец может запретить продажу',
-      explanation: 'В коде токена есть возможность заблокировать продажи или заморозить ваши токены.' });
+    if (established) {
+      add({ id: 'blockable-sells', severity: 'medium', title: 'Владелец может заморозить отдельные адреса',
+        explanation: 'В коде есть блокировка или пауза. У крупных токенов (например, стейблкоинов) это обычная практика, но помните об этом.' }, 5);
+    } else {
+      add({ id: 'blockable-sells', severity: 'critical', title: 'Владелец может запретить продажу',
+        explanation: 'В коде токена есть возможность заблокировать продажи или заморозить ваши токены.' });
+    }
   }
   if (input.hiddenMint === true) {
     add({ id: 'hidden-mint', severity: 'critical', title: 'Скрытая возможность выпускать новые токены',
@@ -64,8 +80,13 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
       explanation: 'Создатель может в любой момент забрать деньги из пула, и токен обесценится.' }, w.serious);
   }
   if (input.ownerRenounced === false) {
-    add({ id: 'owner-active', severity: 'serious', title: 'У владельца остались особые права',
-      explanation: 'Владелец может менять правила токена после вашей покупки.' }, w.serious);
+    if (established) {
+      add({ id: 'owner-active', severity: 'medium', title: 'У владельца остались особые права',
+        explanation: 'У крупного токена с долгой историей это обычное дело, но владелец всё равно может менять правила.' }, 5);
+    } else {
+      add({ id: 'owner-active', severity: 'serious', title: 'У владельца остались особые права',
+        explanation: 'Владелец может менять правила токена после вашей покупки.' }, w.serious);
+    }
   }
   const maxTax = Math.max(input.buyTax ?? 0, input.sellTax ?? 0);
   if (maxTax >= t.taxSerious && !(input.sellTax !== null && input.sellTax > t.sellTaxCritical)) {
@@ -92,7 +113,7 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
   }
   if (input.canMint === true && input.hiddenMint !== true) {
     add({ id: 'mintable', severity: 'medium', title: 'Можно выпускать новые токены',
-      explanation: 'Создатель может увеличить количество токенов, и от этого цена упадёт.' }, w.mintable);
+      explanation: 'Создатель может увеличить количество токенов, и от этого цена упадёт.' }, established ? 5 : w.mintable);
   }
 
   // Плюсы
@@ -109,6 +130,10 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
   if (input.verified === true) {
     plus({ id: 'verified', severity: 'positive', title: 'Код контракта открыт',
       explanation: 'Любой может проверить, как устроен токен.' });
+  }
+  if (established) {
+    plus({ id: 'established', severity: 'positive', title: 'Крупный токен с долгой историей',
+      explanation: 'В пуле миллионы долларов, токен торгуется больше года и у него много владельцев.' });
   }
   if (input.pairAgeHours !== null && input.pairAgeHours > t.oldPairDays * 24) {
     plus({ id: 'old-pair', severity: 'positive', title: 'Токен торгуется больше месяца',
