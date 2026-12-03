@@ -1,5 +1,6 @@
 // index.ts — Cloudflare Worker: GET /check и GET /health.
 import { validateInput } from './validate';
+import { configureGecko } from './sources/gecko';
 import { TtlCache } from './cache';
 import { RateLimiter } from './ratelimit';
 import { detectChains, type DetectedChain } from './sources/dexscreener';
@@ -43,6 +44,7 @@ function corsHeaders(origin: string): Record<string, string> {
 
 export default {
   async fetch(request: Request, env: Env, ctx: Ctx): Promise<Response> {
+    configureGecko(env.COINGECKO_API_KEY);
     const url = new URL(request.url);
 
     // Вебхук Telegram: приходит от серверов Telegram (без Origin), защищён секретным заголовком
@@ -95,7 +97,7 @@ export default {
         let chains = detectCache.get(k);
         if (!chains) {
           try {
-            chains = await detectChains(a);
+            chains = await detectChains(a, env.ALERTS);
           } catch (e) {
             console.warn(`[source-fail] detect: ${e instanceof Error ? e.message : String(e)}`);
             return errorJson(502, 'detect_failed', 'Не удалось определить сеть. Выберите её вручную.', cors);
@@ -118,6 +120,7 @@ export default {
 
   // Запускается по расписанию (Cron Trigger): перепроверка токенов, за которыми следят
   async scheduled(_event: unknown, env: Env, ctx: Ctx): Promise<void> {
+    configureGecko(env.COINGECKO_API_KEY);
     ctx.waitUntil(runAlerts(env).catch((e) => console.warn(`[cron] ${e instanceof Error ? e.message : String(e)}`)));
   },
 };

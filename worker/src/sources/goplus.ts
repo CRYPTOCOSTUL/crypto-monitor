@@ -62,13 +62,26 @@ async function gpGet(url: string, c: GoPlusCreds): Promise<any> {
   return last;
 }
 
+// Доля в GoPlus приходит дробью (0.05 = 5%); пустое значение — данных нет
+function pct100(v: unknown): number | null {
+  const n = num(v);
+  return n === null ? null : n * 100;
+}
+
+// true, если хоть одно из значений «1»; null, если нет ни одного значения
+function orFlag(...vs: unknown[]): boolean | null {
+  const f = vs.map(flag);
+  return f.includes(true) ? true : f.every((x) => x === null) ? null : false;
+}
+
 function top10Percent(holders: any): number | null {
   if (!Array.isArray(holders) || holders.length === 0) return null;
-  const sum = holders
+  const eligible = holders
     .slice(0, 10)
-    .filter((h) => String(h?.is_locked) !== '1' && !h?.tag && !isDead(h?.address))
-    .reduce((s, h) => s + (Number(h?.percent) || 0), 0);
-  return sum * 100;
+    .filter((h) => String(h?.is_locked) !== '1' && !h?.tag && !isDead(h?.address));
+  // Все крупные держатели оказались биржами, программами или заблокированы — считать нечего
+  if (eligible.length === 0) return null;
+  return eligible.reduce((s, h) => s + (Number(h?.percent) || 0), 0) * 100;
 }
 
 async function fetchEvm(chain: Chain, address: string, c: GoPlusCreds): Promise<SourceSignals> {
@@ -91,11 +104,13 @@ async function fetchEvm(chain: Chain, address: string, c: GoPlusCreds): Promise<
   }
 
   let liquidityLocked: boolean | null = null;
+  let lpLocked: number | null = null;
   if (Array.isArray(r.lp_holders) && r.lp_holders.length > 0) {
     const locked = r.lp_holders
       .filter((h: any) => String(h?.is_locked) === '1' || isDead(h?.address))
       .reduce((s: number, h: any) => s + (Number(h?.percent) || 0), 0);
     liquidityLocked = locked >= 0.5;
+    lpLocked = locked;
   }
 
   const dexLiquidity = Array.isArray(r.dex)
@@ -116,6 +131,22 @@ async function fetchEvm(chain: Chain, address: string, c: GoPlusCreds): Promise<
     holders: num(r.holder_count),
     top10Percent: top10Percent(r.holders),
     verified: flag(r.is_open_source),
+    // Дополнительные сигналы для более точной оценки
+    creatorPercent: pct100(r.creator_percent),
+    ownerPercent: pct100(r.owner_percent),
+    isProxy: flag(r.is_proxy),
+    canTakeBackOwnership: flag(r.can_take_back_ownership),
+    ownerChangeBalance: flag(r.owner_change_balance),
+    slippageModifiable: orFlag(r.slippage_modifiable, r.personal_slippage_modifiable),
+    selfdestruct: flag(r.selfdestruct),
+    cannotBuy: flag(r.cannot_buy),
+    antiWhaleModifiable: flag(r.anti_whale_modifiable),
+    isAirdropScam: flag(r.is_airdrop_scam),
+    honeypotSameCreator: flag(r.honeypot_with_same_creator),
+    fakeToken: flag(r.fake_token?.value),
+    trustList: flag(r.trust_list),
+    lpHolderCount: num(r.lp_holder_count),
+    lpLockedPercent: lpLocked === null ? null : lpLocked * 100,
   };
 }
 

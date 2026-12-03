@@ -3,7 +3,7 @@
 // Минимум от Cloudflare KV, который нам нужен (настоящий KVNamespace ему соответствует).
 export interface KvLike {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string): Promise<void>;
+  put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
   list(opts: { prefix?: string; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }>;
 }
@@ -15,6 +15,7 @@ export interface Env {
   RATE_LIMIT_PER_MIN?: string;
   GOPLUS_APP_KEY?: string;          // секрет
   GOPLUS_APP_SECRET?: string;       // секрет
+  COINGECKO_API_KEY?: string;       // секрет (бесплатный Demo-ключ CoinGecko; снимает лимиты GeckoTerminal)
   TELEGRAM_BOT_TOKEN?: string;      // секрет (от @BotFather)
   TELEGRAM_WEBHOOK_SECRET?: string; // секрет (любая случайная строка)
   SITE_URL?: string;                // адрес сайта для ссылок в уведомлениях

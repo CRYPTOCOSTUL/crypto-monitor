@@ -1,7 +1,10 @@
 // diff.ts — сравнение двух проверок одного токена: что изменилось к худшему.
 import type { CheckResponse, Level } from '../types';
 
+export const SNAP_VERSION = 2; // версия модели оценки: при смене старые снимки не сравниваем
+
 export interface Snapshot {
+  v?: number;
   level: Level;
   score: number;
   liquidityUsd: number | null;
@@ -9,6 +12,7 @@ export interface Snapshot {
   sellTax: number | null;
   bad: { id: string; title: string }[]; // критичные и серьёзные признаки
   checkedAt: string;
+  alert?: { sig: string; at: number }; // последнее отправленное оповещение (для защиты от повторов)
 }
 
 const RANK: Partial<Record<Level, number>> = { low: 0, medium: 1, high: 2 };
@@ -29,6 +33,7 @@ export function isReliable(r: CheckResponse): boolean {
 
 export function toSnapshot(r: CheckResponse): Snapshot {
   return {
+    v: SNAP_VERSION,
     level: r.level,
     score: r.score,
     liquidityUsd: r.details.liquidityUsd,

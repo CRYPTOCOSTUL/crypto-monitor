@@ -44,4 +44,20 @@ describe('ResultCard', () => {
     const link = screen.getByText(/Следить в Telegram/).closest('a');
     expect(link.getAttribute('href')).toBe(`https://t.me/ourum_token_check_bot?start=bsc_${data.address}`);
   });
+  it('показывает разбивку по категориям и число проверенных показателей', () => {
+    const withCats = { ...data, categories: [
+      { id: 'contract', title: 'Контракт', score: 9, level: 'low' },
+      { id: 'liquidity', title: 'Ликвидность', score: 70, level: 'high' },
+      { id: 'holders', title: 'Держатели', score: 0, level: 'unknown' },
+    ], confidence: { known: 9, total: 12 } };
+    render(<ResultCard data={withCats} isFav={false} onToggleFav={() => {}} />);
+    expect(screen.getByText('Контракт')).toBeTruthy();
+    expect(screen.getByText('70')).toBeTruthy();
+    expect(screen.getByText('нет данных')).toBeTruthy();
+    expect(screen.getByText(/Проверено показателей: 9 из 12/)).toBeTruthy();
+  });
+  it('без категорий (старый ответ) карточка не ломается и блока нет', () => {
+    render(<ResultCard data={data} isFav={false} onToggleFav={() => {}} />);
+    expect(screen.queryByText(/Проверено показателей/)).toBeNull();
+  });
 });

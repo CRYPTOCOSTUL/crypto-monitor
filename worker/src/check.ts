@@ -8,10 +8,36 @@ import { assess } from './risk/engine';
 import type { Env } from './env';
 import type { Chain, CheckResponse, SourceSignals, SourceStatus } from './types';
 
+// Рыночные данные (пул, возраст, оценка) запоминаем на сутки: если DexScreener и GeckoTerminal в лимите (429),
+// берём сохранённое, а не остаёмся без данных.
+const MARKET_TTL = 24 * 3600;
+async function fetchMarket(chain: Chain, address: string, kv?: Env['ALERTS']): Promise<SourceSignals> {
+  const key = `mkt:${chain}:${address.toLowerCase()}`;
+  try {
+    const live = await fetchDex(chain, address);
+    if (kv && live.found && live.liquidityUsd != null) {
+      try { await kv.put(key, JSON.stringify(live), { expirationTtl: MARKET_TTL }); } catch { /* не страшно */ }
+    }
+    return live;
+  } catch (e) {
+    if (kv) {
+      try {
+        const raw = await kv.get(key);
+        const old = raw ? (JSON.parse(raw) as SourceSignals) : null;
+        if (old && old.found) {
+          console.warn('[market] источники в лимите, используем сохранённые данные');
+          return old;
+        }
+      } catch { /* нет сохранённого */ }
+    }
+    throw e;
+  }
+}
+
 export async function runCheck(chain: Chain, address: string, env: Env): Promise<CheckResponse> {
   const [gp, dx, hp] = await Promise.allSettled([
     fetchGoPlus(chain, address, { appKey: env.GOPLUS_APP_KEY, appSecret: env.GOPLUS_APP_SECRET }),
-    fetchDex(chain, address),
+    fetchMarket(chain, address, env.ALERTS),
     supportsHoneypot(chain) ? fetchHoneypot(chain, address) : Promise.resolve(null),
   ]);
 
@@ -26,11 +52,14 @@ export async function runCheck(chain: Chain, address: string, env: Env): Promise
   const status = (r: PromiseSettledResult<unknown>, skipped = false): SourceStatus =>
     skipped ? 'n/a' : r.status === 'fulfilled' ? 'ok' : 'fail';
 
-  const input = buildInput({
-    goplus: take(gp),
-    dex: take(dx),
-    honeypot: supportsHoneypot(chain) ? take(hp) : null,
-  });
+  const input = buildInput(
+    {
+      goplus: take(gp),
+      dex: take(dx),
+      honeypot: supportsHoneypot(chain) ? take(hp) : null,
+    },
+    { tradeSimulated: chain !== 'sol' },
+  );
   const risk = assess(input);
 
   return {
@@ -40,6 +69,8 @@ export async function runCheck(chain: Chain, address: string, env: Env): Promise
     score: risk.score,
     level: risk.level,
     flags: risk.flags,
+    categories: risk.categories,
+    confidence: risk.confidence,
     details: {
       liquidityUsd: input.liquidityUsd,
       buyTax: input.buyTax,
@@ -57,12 +88,31 @@ export async function runCheck(chain: Chain, address: string, env: Env): Promise
 // Проверка с кэшем на 5 минут: общая для сайта и бота, чтобы не тратить лимиты источников зря.
 const cache = new TtlCache<CheckResponse>(5 * 60 * 1000, 500);
 
+// Второй уровень кэша — в KV: общий для всех экземпляров воркера, 15 минут.
+const SHARED_TTL = 15 * 60;
 export async function cachedCheck(chain: Chain, address: string, env: Env): Promise<{ result: CheckResponse; hit: boolean }> {
   const key = `${chain}:${chain === 'sol' ? address : address.toLowerCase()}`;
   const hit = cache.get(key);
   if (hit) return { result: hit, hit: true };
+  const kvKey = `chk:${key}`;
+  if (env.ALERTS) {
+    try {
+      const raw = await env.ALERTS.get(kvKey);
+      const saved = raw ? (JSON.parse(raw) as CheckResponse) : null;
+      if (saved && Date.now() - Date.parse(saved.checkedAt) < SHARED_TTL * 1000) {
+        cache.set(key, saved);
+        return { result: saved, hit: true };
+      }
+    } catch { /* нет общего кэша — проверяем заново */ }
+  }
   const result = await runCheck(chain, address, env);
   const s = result.details.sources;
-  if (s.goplus === 'ok' || s.dexscreener === 'ok' || s.honeypot === 'ok') cache.set(key, result);
+  if (s.goplus === 'ok' || s.dexscreener === 'ok' || s.honeypot === 'ok') {
+    cache.set(key, result);
+    // Кладём в общий кэш только полный результат, чтобы неполный не прилипал на 15 минут
+    if (env.ALERTS && s.goplus === 'ok' && s.dexscreener === 'ok') {
+      try { await env.ALERTS.put(kvKey, JSON.stringify(result), { expirationTtl: SHARED_TTL }); } catch { /* не страшно */ }
+    }
+  }
   return { result, hit: false };
 }

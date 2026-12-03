@@ -169,7 +169,12 @@ export async function handleUpdate(update: unknown, env: Env, overrides: Partial
     store: overrides.store ?? new AlertStore(env.ALERTS!),
     send: overrides.send ?? ((id, t, mk) => sendMessage(token, id, t, mk)),
     check: overrides.check ?? (async (c, a) => (await cachedCheck(c, a, env)).result),
-    detect: overrides.detect ?? (async (a) => { try { return await detectChains(a); } catch { return null; } }),
+    detect: overrides.detect ?? (async (a) => {
+      try { return await detectChains(a, env.ALERTS); } catch (e) {
+        console.warn(`[source-fail] detect: ${e instanceof Error ? e.message : String(e)}`);
+        return null;
+      }
+    }),
     answer: overrides.answer ?? ((id, t) => answerCallback(token, id, t)),
     typing: overrides.typing ?? ((id) => sendTyping(token, id)),
     allow: overrides.allow ?? ((id) => checkLimiter.check(id).ok),

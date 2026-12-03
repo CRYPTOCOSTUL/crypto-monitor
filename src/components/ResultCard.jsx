@@ -7,6 +7,7 @@ import {
 } from '../lib/checkFormat.js';
 
 const MAIN_FLAGS = 5;
+const LEVEL_WORD = { low: 'низкий', medium: 'средний', high: 'высокий', unknown: 'нет данных' };
 
 export default function ResultCard({ data, isFav, onToggleFav }) {
   const [copied, setCopied] = useState(false);
@@ -40,6 +41,23 @@ export default function ResultCard({ data, isFav, onToggleFav }) {
       </div>
 
       <div className="addr" title={data.address}>{shortAddr(data.address)}</div>
+
+      {data.level !== 'unknown' && data.categories && data.categories.length > 0 && (
+        <div className="cats" aria-label="Оценка по категориям">
+          {data.categories.map((c) => (
+            <div key={c.id} className={`cat cat-${c.level}`}>
+              <span className="cat-title">{c.title}</span>
+              <span className="cat-bar" role="img" aria-label={`${c.title}: ${LEVEL_WORD[c.level] ?? c.level}`}>
+                <span className="cat-fill" style={{ width: c.level === 'unknown' ? 0 : `${Math.max(3, c.score)}%` }} />
+              </span>
+              <span className="cat-score">{c.level === 'unknown' ? 'нет данных' : c.score}</span>
+            </div>
+          ))}
+          {data.confidence && (
+            <p className="cats-note">Проверено показателей: {data.confidence.known} из {data.confidence.total}</p>
+          )}
+        </div>
+      )}
 
       <ul className="flags">
         {main.map((f) => (

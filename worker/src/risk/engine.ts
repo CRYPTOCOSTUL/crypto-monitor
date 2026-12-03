@@ -1,44 +1,89 @@
 // engine.ts — оценка риска токена. Чистая функция: данные на входе, вердикт на выходе.
-// Правила и пороги лежат в rules.json.
+//
+// Как считается оценка:
+//  • каждый сигнал даёт «долю риска» p от 0 до 1; у числовых сигналов она плавно растёт
+//    по кривой из rules.json (например, чем меньше денег в пуле, тем больше p);
+//  • риски складываются «вероятностно»: итог = 1 − (1−p1)·(1−p2)·…, поэтому несколько
+//    умеренных проблем вместе дают больше, чем одна, но 100 просто так не набирается;
+//  • у крупных, давно работающих токенов (или признанных GoPlus) обычные для них сигналы
+//    ослабляются, а ловушки и скрытый выпуск не ослабляются никогда;
+//  • критичный признак поднимает оценку не ниже 90.
 import rulesJson from './rules.json';
-import type { Flag, Level, RiskInput, RiskResult, Severity } from '../types';
+import type { CategoryId, CategoryScore, Flag, Level, RiskInput, RiskResult, Severity } from '../types';
 
 export type Rules = typeof rulesJson;
+type Curve = number[][];
 
-const ORDER: Severity[] = ['critical', 'serious', 'medium', 'info', 'positive'];
 const usd = (v: number) => '$' + Math.round(v).toLocaleString('en-US');
 const pctText = (v: number) => (Math.round(v * 10) / 10).toString() + '%';
 
+const CAT_TITLES: Record<CategoryId, string> = {
+  contract: 'Контракт', liquidity: 'Ликвидность', holders: 'Держатели', trading: 'Торговля и налоги', history: 'История',
+};
+const CAT_FIELDS: Record<CategoryId, (keyof RiskInput)[]> = {
+  contract: ['ownerRenounced', 'canMint', 'hiddenMint', 'verified', 'isProxy', 'slippageModifiable', 'canTakeBackOwnership', 'ownerChangeBalance'],
+  liquidity: ['liquidityUsd', 'liquidityLocked', 'fdvUsd'],
+  holders: ['holders', 'top10Percent', 'creatorPercent', 'ownerPercent'],
+  trading: ['isHoneypot', 'buyTax', 'sellTax', 'canBlockSells', 'sellFailRatio'],
+  history: ['pairAgeHours', 'volume24hUsd', 'priceChange24h'],
+};
+// Ключевые проверки: по ним считаем «сколько удалось проверить»
+const KEY_FIELDS: (keyof RiskInput)[] = [
+  'isHoneypot', 'sellTax', 'buyTax', 'liquidityUsd', 'liquidityLocked', 'ownerRenounced',
+  'canBlockSells', 'canMint', 'verified', 'holders', 'top10Percent', 'pairAgeHours',
+];
+
+// Плавная кривая: значение между опорными точками считается линейно (на логарифмической шкале для log=true)
+export function interp(pts: Curve, x: number, log = false): number {
+  const f = (v: number) => (log ? Math.log10(Math.max(v, 1e-9)) : v);
+  const X = f(x);
+  if (X <= f(pts[0][0])) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (X <= f(pts[i][0])) {
+      const [x0, y0] = [f(pts[i - 1][0]), pts[i - 1][1]];
+      const [x1, y1] = [f(pts[i][0]), pts[i][1]];
+      return y0 + ((y1 - y0) * (X - x0)) / (x1 - x0);
+    }
+  }
+  return pts[pts.length - 1][1];
+}
+
+interface Sig {
+  id: string; cat: CategoryId; p: number; title: string; explanation: string;
+  critical: boolean; scalable: boolean;
+}
+
+const levelOf = (score: number, t: { lowMax: number; mediumMax: number }): Level =>
+  score <= t.lowMax ? 'low' : score <= t.mediumMax ? 'medium' : 'high';
+
+const noisyOr = (ps: number[]) => 1 - ps.reduce((acc, p) => acc * (1 - Math.min(0.999, Math.max(0, p))), 1);
+
 export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
-  const { thresholds: t, weights: w, levels } = rules;
+  const { thresholds: t, weights: w, levels, curves: c } = rules;
+  const g = <K extends keyof RiskInput>(k: K): NonNullable<RiskInput[K]> | null => (input[k] ?? null) as NonNullable<RiskInput[K]> | null;
+
+  const known = KEY_FIELDS.filter((k) => input[k] !== null && input[k] !== undefined).length;
+  const confidence = { known, total: KEY_FIELDS.length };
+  const noCats: CategoryScore[] = (Object.keys(CAT_TITLES) as CategoryId[]).map((id) => ({ id, title: CAT_TITLES[id], score: 0, level: 'unknown' }));
 
   if (input.sourcesOk === 0) {
     return {
-      score: 50, level: 'unknown',
+      score: 50, level: 'unknown', categories: noCats, confidence,
       flags: [{ id: 'sources-down', severity: 'info', title: 'Сервисы проверки сейчас недоступны',
         explanation: 'Мы не смогли получить данные о токене. Попробуйте чуть позже. Это не значит, что токен безопасен.' }],
     };
   }
   if (!input.tokenFound) {
     return {
-      score: 50, level: 'unknown',
+      score: 50, level: 'unknown', categories: noCats, confidence,
       flags: [{ id: 'not-found', severity: 'info', title: 'Токен не найден или слишком новый',
         explanation: 'Про этот токен пока нет данных. Так бывает с очень свежими токенами. Это не значит, что он безопасен.' }],
     };
   }
 
-  const flags: Flag[] = [];
-  let points = 0;
-  let critical = false;
-  const add = (f: Flag, pts = 0) => {
-    flags.push(f);
-    points += pts;
-    if (f.severity === 'critical') critical = true;
-  };
-
-  // «Крупный и проверенный временем» токен (USDT, LINK, CAKE и т. п.): права владельца у таких
-  // токенов ожидаемы, поэтому предупреждения о них мягче. Ловушки и скрытый выпуск это не отменяет.
-  const established =
+  // «Крупный и проверенный временем» токен: ожидаемые для него сигналы ослабляются
+  const trust = g('trustList') === true && input.isHoneypot !== true && input.hiddenMint !== true;
+  const bigAndOld =
     input.isHoneypot === false && input.hiddenMint !== true &&
     input.liquidityUsd !== null && input.liquidityUsd >= t.establishedLiquidityUsd &&
     input.pairAgeHours !== null && input.pairAgeHours >= t.establishedPairDays * 24 &&
@@ -46,110 +91,181 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
     (input.buyTax ?? 0) <= t.establishedMaxTax &&
     input.verified !== false &&
     (input.holders === null || input.holders >= t.establishedMinHolders);
+  const established = bigAndOld || trust;
+  const soft = established ? ' У крупных, давно работающих токенов это обычное дело.' : '';
 
-  // Критично
+  const sigs: Sig[] = [];
+  const add = (id: string, cat: CategoryId, p: number, title: string, explanation: string,
+    o: { critical?: boolean; scalable?: boolean } = {}) => {
+    if (o.critical || p >= t.minShownRisk) {
+      sigs.push({ id, cat, p, title, explanation, critical: o.critical === true, scalable: o.scalable !== false });
+    }
+  };
+
+  // ---------- Торговля и налоги ----------
   if (input.isHoneypot === true) {
-    add({ id: 'honeypot', severity: 'critical', title: 'Токен нельзя продать',
-      explanation: 'Это «ловушка»: купить можно, а продать нет. Не покупайте.' });
+    add('honeypot', 'trading', 0.97, 'Токен нельзя продать',
+      'Это «ловушка»: купить можно, а продать нет. Не покупайте.', { critical: true });
   }
-  if (input.sellTax !== null && input.sellTax > t.sellTaxCritical) {
-    add({ id: 'sell-tax-critical', severity: 'critical', title: `Огромный налог на продажу: ${pctText(input.sellTax)}`,
-      explanation: 'При продаже у вас заберут почти всю сумму в виде комиссии.' });
+  const sell = g('sellTax');
+  if (sell !== null && sell > t.sellTaxCritical) {
+    add('sell-tax-critical', 'trading', 0.95, `Огромный налог на продажу: ${pctText(sell)}`,
+      'При продаже у вас заберут почти всю сумму в виде комиссии.', { critical: true });
+  } else if (sell !== null) {
+    add('high-tax', 'trading', interp(c.sellTax, sell), `Налог на продажу: ${pctText(sell)}`,
+      'С каждой продажи берётся комиссия, поэтому выйти в плюс сложнее.');
+  }
+  const buy = g('buyTax');
+  if (buy !== null) {
+    add('high-buy-tax', 'trading', interp(c.buyTax, buy), `Налог на покупку: ${pctText(buy)}`,
+      'С каждой покупки берётся комиссия, поэтому выйти в плюс сложнее.');
   }
   if (input.canBlockSells === true) {
     if (established) {
-      add({ id: 'blockable-sells', severity: 'medium', title: 'Владелец может заморозить отдельные адреса',
-        explanation: 'В коде есть блокировка или пауза. У крупных токенов (например, стейблкоинов) это обычная практика, но помните об этом.' }, 5);
+      add('blockable-sells', 'trading', 0.08, 'Владелец может заморозить отдельные адреса',
+        'В коде есть блокировка или пауза. У крупных токенов (например, стейблкоинов) это обычная практика, но помните об этом.');
     } else {
-      add({ id: 'blockable-sells', severity: 'critical', title: 'Владелец может запретить продажу',
-        explanation: 'В коде токена есть возможность заблокировать продажи или заморозить ваши токены.' });
+      add('blockable-sells', 'trading', 0.92, 'Владелец может запретить продажу',
+        'В коде токена есть возможность заблокировать продажи или заморозить ваши токены.', { critical: true });
     }
   }
-  if (input.hiddenMint === true) {
-    add({ id: 'hidden-mint', severity: 'critical', title: 'Скрытая возможность выпускать новые токены',
-      explanation: 'Создатель может незаметно напечатать любое количество токенов, и ваши обесценятся.' });
+  const fail = g('sellFailRatio');
+  if (fail !== null) {
+    add('holders-cannot-sell', 'trading', interp(c.sellFailRatio, fail), `Часть владельцев не смогла продать: ${Math.round(fail * 100)}%`,
+      'В пробных продажах реальных держателей у многих сделка не прошла. Это признак ловушки.', { scalable: false });
+  }
+  if (input.cannotBuy === true) {
+    add('cannot-buy', 'trading', 0.5, 'Покупку ограничили', 'Купить токен сейчас нельзя или это разрешено не всем.', { scalable: false });
   }
 
-  // Серьёзно
-  if (input.liquidityUsd !== null && input.liquidityUsd < t.liquidityMinUsd) {
-    add({ id: 'low-liquidity', severity: 'serious', title: `Очень мало денег в пуле: ${usd(input.liquidityUsd)}`,
-      explanation: 'Когда в пуле мало денег, цена легко обваливается, а продать по хорошей цене трудно.' }, w.serious);
+  // ---------- Контракт ----------
+  if (input.hiddenMint === true) {
+    add('hidden-mint', 'contract', 0.92, 'Скрытая возможность выпускать новые токены',
+      'Создатель может незаметно напечатать любое количество токенов, и ваши обесценятся.', { critical: true });
   }
-  if (input.liquidityLocked === false) {
-    add({ id: 'liquidity-unlocked', severity: 'serious', title: 'Деньги в пуле не заблокированы',
-      explanation: 'Создатель может в любой момент забрать деньги из пула, и токен обесценится.' }, w.serious);
+  if (input.ownerChangeBalance === true) {
+    add('owner-change-balance', 'contract', 0.9, 'Владелец может менять чужие балансы',
+      'Создатель способен списать или изменить количество токенов у любого кошелька.', { critical: true });
+  }
+  if (input.fakeToken === true) {
+    add('fake-token', 'contract', 0.9, 'Подделка известного токена',
+      'Этот токен выдаёт себя за другой, настоящий. Проверьте адрес на официальном сайте проекта.', { critical: true });
+  }
+  if (input.isAirdropScam === true) {
+    add('airdrop-scam', 'contract', 0.7, 'Раздача токенов-приманок', 'Такие токены рассылают на кошельки, чтобы заманить на мошеннический сайт.', { scalable: false });
+  }
+  if (input.honeypotSameCreator === true) {
+    add('creator-honeypots', 'contract', 0.5, 'Создатель уже выпускал ловушки', 'У этого же автора раньше были токены, которые нельзя продать.', { scalable: false });
+  }
+  if (input.selfdestruct === true) {
+    add('selfdestruct', 'contract', 0.5, 'Контракт можно уничтожить', 'Владелец может удалить контракт вместе с токеном.', { scalable: false });
   }
   if (input.ownerRenounced === false) {
-    if (established) {
-      add({ id: 'owner-active', severity: 'medium', title: 'У владельца остались особые права',
-        explanation: 'У крупного токена с долгой историей это обычное дело, но владелец всё равно может менять правила.' }, 5);
-    } else {
-      add({ id: 'owner-active', severity: 'serious', title: 'У владельца остались особые права',
-        explanation: 'Владелец может менять правила токена после вашей покупки.' }, w.serious);
-    }
+    add('owner-active', 'contract', 0.12, 'У владельца остались особые права',
+      'Владелец может менять правила токена после вашей покупки.' + soft);
   }
-  const maxTax = Math.max(input.buyTax ?? 0, input.sellTax ?? 0);
-  if (maxTax >= t.taxSerious && !(input.sellTax !== null && input.sellTax > t.sellTaxCritical)) {
-    add({ id: 'high-tax', severity: 'serious', title: `Высокий налог на сделки: ${pctText(maxTax)}`,
-      explanation: 'С каждой покупки или продажи берётся заметная комиссия, поэтому выйти в плюс сложнее.' }, w.serious);
+  if (input.canTakeBackOwnership === true) {
+    add('owner-takeback', 'contract', 0.35, 'Владелец может вернуть себе права', 'Даже если права «отданы», их можно забрать обратно.' + soft);
   }
-
-  // Средне
-  if (input.pairAgeHours !== null && input.pairAgeHours < t.newPairHours) {
-    add({ id: 'new-pair', severity: 'medium', title: 'Токен торгуется меньше суток',
-      explanation: 'Совсем новые токены самые рискованные: о них ещё ничего не известно.' }, w.newPair);
-  }
-  if (input.holders !== null && input.holders < t.lowHolders) {
-    add({ id: 'few-holders', severity: 'medium', title: `Мало владельцев: ${Math.round(input.holders)}`,
-      explanation: 'У токена очень мало держателей, поэтому цену легко двигать.' }, w.lowHolders);
-  }
-  if (input.top10Percent !== null && input.top10Percent > t.top10Percent) {
-    add({ id: 'concentrated', severity: 'medium', title: `Крупные кошельки держат ${pctText(input.top10Percent)}`,
-      explanation: 'Несколько кошельков владеют большей частью токенов и могут обвалить цену, продав всё сразу.' }, w.top10);
-  }
-  if (input.verified === false) {
-    add({ id: 'unverified', severity: 'medium', title: 'Код контракта закрыт',
-      explanation: 'Исходный код не опубликован, поэтому его нельзя проверить.' }, w.unverified);
+  if (input.slippageModifiable === true) {
+    add('tax-changeable', 'contract', 0.3, 'Владелец может менять налоги', 'Налог можно поднять уже после вашей покупки.' + soft);
   }
   if (input.canMint === true && input.hiddenMint !== true) {
-    add({ id: 'mintable', severity: 'medium', title: 'Можно выпускать новые токены',
-      explanation: 'Создатель может увеличить количество токенов, и от этого цена упадёт.' }, established ? 5 : w.mintable);
+    add('mintable', 'contract', input.ownerRenounced === true ? 0.03 : 0.15, 'Можно выпускать новые токены',
+      'Создатель может увеличить количество токенов, и от этого цена упадёт.' + soft);
+  }
+  if (input.isProxy === true) {
+    add('proxy', 'contract', 0.12, 'Код контракта можно подменить', 'Это «прокси»: владелец может заменить логику токена на другую.' + soft);
+  }
+  if (input.antiWhaleModifiable === true) {
+    add('limits-changeable', 'contract', 0.1, 'Владелец может менять лимиты сделок', 'Лимиты на размер покупки или продажи можно менять.' + soft);
+  }
+  if (input.verified === false) {
+    add('unverified', 'contract', 0.15, 'Код контракта закрыт', 'Исходный код не опубликован, поэтому его нельзя проверить.');
   }
 
-  // Плюсы
-  let positives = 0;
-  const plus = (f: Flag) => { flags.push(f); positives++; };
-  if (input.liquidityLocked === true) {
-    plus({ id: 'liquidity-locked', severity: 'positive', title: 'Деньги в пуле заблокированы',
-      explanation: 'Забрать деньги из пула быстро не получится.' });
+  // ---------- Ликвидность ----------
+  const liq = g('liquidityUsd');
+  if (liq !== null) {
+    add('low-liquidity', 'liquidity', interp(c.liquidityUsd, liq, true), `Денег в пуле: ${usd(liq)}`,
+      'Когда в пуле мало денег, цена легко обваливается, а продать по хорошей цене трудно.');
   }
-  if (input.ownerRenounced === true) {
-    plus({ id: 'owner-renounced', severity: 'positive', title: 'Владелец отказался от прав',
-      explanation: 'Менять правила токена уже никто не может.' });
+  if (input.liquidityLocked === false) {
+    const many = (g('lpHolderCount') ?? 0) >= t.manyLpHolders;
+    add('liquidity-unlocked', 'liquidity', many ? 0.04 : 0.22, 'Деньги в пуле не заблокированы',
+      many ? 'Деньги в пуле принадлежат многим участникам, поэтому забрать их разом сложнее.'
+           : 'Создатель может в любой момент забрать деньги из пула, и токен обесценится.');
   }
-  if (input.verified === true) {
-    plus({ id: 'verified', severity: 'positive', title: 'Код контракта открыт',
-      explanation: 'Любой может проверить, как устроен токен.' });
-  }
-  if (established) {
-    plus({ id: 'established', severity: 'positive', title: 'Крупный токен с долгой историей',
-      explanation: 'В пуле миллионы долларов, токен торгуется больше года и у него много владельцев.' });
-  }
-  if (input.pairAgeHours !== null && input.pairAgeHours > t.oldPairDays * 24) {
-    plus({ id: 'old-pair', severity: 'positive', title: 'Токен торгуется больше месяца',
-      explanation: 'Он уже какое-то время на рынке, и это немного снижает риск.' });
+  const fdv = g('fdvUsd');
+  if (liq !== null && fdv !== null && fdv > 0 && liq < t.establishedLiquidityUsd && !established && (input.holders ?? 0) < 100_000) {
+    add('thin-vs-value', 'liquidity', interp(c.liquidityToFdv, liq / fdv, true), 'Денег в пуле мало по сравнению с ценой токена',
+      'Токен оценён намного дороже, чем денег в пуле: большой продавец может сильно обрушить цену.');
   }
 
-  let score = points - Math.min(w.maxPositiveBonus, positives * w.positive);
-  score = Math.max(0, Math.min(100, score));
+  // ---------- Держатели ----------
+  const holders = g('holders');
+  if (holders !== null) {
+    add('few-holders', 'holders', interp(c.holders, holders, true), `Владельцев токена: ${Math.round(holders).toLocaleString('en-US')}`,
+      'Чем меньше держателей, тем легче двигать цену.');
+  }
+  const top10 = g('top10Percent');
+  if (top10 !== null) {
+    add('concentrated', 'holders', interp(c.top10Percent, top10), `Крупные кошельки держат ${pctText(top10)}`,
+      'Несколько кошельков владеют большей частью токенов и могут обвалить цену, продав всё сразу.');
+  }
+  const mine = Math.max(g('creatorPercent') ?? 0, g('ownerPercent') ?? 0);
+  if (g('creatorPercent') !== null || g('ownerPercent') !== null) {
+    add('creator-holds', 'holders', interp(c.creatorPercent, mine), `Создатель держит ${pctText(mine)} токенов`,
+      'Если создатель продаст свою долю, цена может резко упасть.' + soft);
+  }
+
+  // ---------- История ----------
+  const age = g('pairAgeHours');
+  if (age !== null) {
+    add('new-pair', 'history', interp(c.pairAgeHours, age, true),
+      age < 24 ? 'Токен торгуется меньше суток' : `Токен торгуется ${Math.max(1, Math.round(age / 24))} дн.`,
+      'Чем моложе токен, тем меньше о нём известно, и тем выше риск.');
+  }
+  const change = g('priceChange24h');
+  if (change !== null && change < 0) {
+    add('price-crash', 'history', interp(c.priceDrop, -change), `Цена упала на ${Math.round(-change)}% за сутки`,
+      'Резкое падение может быть началом обвала.', { scalable: false });
+  } else if (change !== null && change > 0) {
+    add('price-pump', 'history', interp(c.pricePump, change), `Цена выросла на ${Math.round(change)}% за сутки`,
+      'Такой скачок часто бывает перед обвалом: не гонитесь за ростом.');
+  }
+  const vol = g('volume24hUsd');
+  if (vol !== null && liq !== null && liq > 0) {
+    add('abnormal-volume', 'history', interp(c.volumeToLiquidity, vol / liq), 'Необычно большие обороты по сравнению с пулом',
+      'Оборот за сутки намного больше денег в пуле. Так бывает при накрутке или ажиотаже.');
+  }
+
+  // ---------- Итог ----------
+  const factor = established ? w.trustFactor : 1;
+  const eff = (s: Sig) => (s.critical || !s.scalable ? s.p : s.p * factor);
+  const critical = sigs.some((s) => s.critical);
+  let score = Math.round(noisyOr(sigs.map(eff)) * 100);
   if (critical) score = Math.max(score, w.criticalFloor);
 
-  let level: Level = critical || score > levels.mediumMax ? 'high' : score > levels.lowMax ? 'medium' : 'low';
+  const flags: Flag[] = [];
+  const sevOf = (s: Sig): Severity => {
+    const p = eff(s); // у крупных токенов обычные признаки показываем мягче
+    return s.critical ? 'critical' : p >= t.seriousRisk ? 'serious' : p >= t.mediumRisk ? 'medium' : 'info';
+  };
+  const order: Severity[] = ['critical', 'serious', 'medium', 'info', 'positive'];
+  [...sigs].sort((a, b) => order.indexOf(sevOf(a)) - order.indexOf(sevOf(b)) || b.p - a.p)
+    .forEach((s) => flags.push({ id: s.id, severity: sevOf(s), title: s.title, explanation: s.explanation }));
 
-  // Любой «серьёзный» флаг не позволяет поставить низкий риск, даже если есть плюсы.
-  if (level === 'low' && flags.some((f) => f.severity === 'serious')) {
-    level = 'medium';
-    score = Math.max(score, levels.lowMax + 1);
+  // Плюсы
+  const plus = (id: string, title: string, explanation: string) => flags.push({ id, severity: 'positive', title, explanation });
+  if (established) plus('established', 'Крупный токен с долгой историей', trust && !bigAndOld
+    ? 'GoPlus относит этот токен к известным и проверенным.' : 'В пуле миллионы долларов, токен торгуется больше года и у него много владельцев.');
+  if (input.isHoneypot === false && input.sellTax !== null) plus('sell-ok', 'Продать токен можно', 'Пробная продажа прошла успешно.');
+  if (input.liquidityLocked === true) plus('liquidity-locked', 'Деньги в пуле заблокированы', 'Забрать деньги из пула быстро не получится.');
+  if (input.ownerRenounced === true) plus('owner-renounced', 'Владелец отказался от прав', 'Менять правила токена уже никто не может.');
+  if (input.verified === true) plus('verified', 'Код контракта открыт', 'Любой может проверить, как устроен токен.');
+  if (input.pairAgeHours !== null && input.pairAgeHours > t.oldPairDays * 24) {
+    plus('old-pair', 'Токен торгуется больше месяца', 'Он уже какое-то время на рынке, и это немного снижает риск.');
   }
 
   // Нет ключевых данных — «низкий риск» ставить нельзя.
@@ -158,7 +274,10 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
   const goplusSilent = [input.canBlockSells, input.ownerRenounced, input.hiddenMint, input.canMint,
     input.liquidityLocked, input.top10Percent].every((x) => x === null);
   const keyUnknown =
-    input.isHoneypot === null || input.sellTax === null || input.liquidityUsd === null || goplusSilent;
+    (input.tradeSimulated !== false && (input.isHoneypot === null || input.sellTax === null)) ||
+    input.liquidityUsd === null || goplusSilent;
+
+  let level: Level = critical ? 'high' : levelOf(score, levels);
   if (keyUnknown) {
     const forced = level === 'low';
     if (forced) { level = 'medium'; score = Math.max(score, levels.lowMax + 1); }
@@ -166,6 +285,13 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
       explanation: 'Часть проверок выполнить не удалось, поэтому оценка может быть неполной.' });
   }
 
-  flags.sort((a, b) => ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity));
-  return { score, level, flags };
+  const categories: CategoryScore[] = (Object.keys(CAT_TITLES) as CategoryId[]).map((id) => {
+    const has = CAT_FIELDS[id].some((k) => input[k] !== null && input[k] !== undefined);
+    const mine = sigs.filter((s) => s.cat === id);
+    const sc = Math.round(noisyOr(mine.map(eff)) * 100);
+    const lv: Level = !has ? 'unknown' : mine.some((s) => s.critical) ? 'high' : levelOf(sc, rules.categoryLevels);
+    return { id, title: CAT_TITLES[id], score: mine.some((s) => s.critical) ? Math.max(sc, w.criticalFloor) : sc, level: lv };
+  });
+
+  return { score, level, flags, categories, confidence };
 }

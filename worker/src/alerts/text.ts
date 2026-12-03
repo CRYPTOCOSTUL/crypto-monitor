@@ -47,6 +47,8 @@ const SEV: Record<string, string> = { critical: '🔴', serious: '🟠', medium:
 const money = (v: number) => '$' + Math.round(v).toLocaleString('en-US');
 const pct = (v: number) => `${Math.round(v * 10) / 10}%`;
 
+const CAT_EMOJI: Record<string, string> = { low: '🟢', medium: '🟡', high: '🔴', unknown: '⚪' };
+
 export function verdictMessage(r: CheckResponse, others: Chain[] = []): string {
   const d = r.details;
   const head = r.level === 'unknown' ? LEVEL.unknown : `${LEVEL[r.level]} · оценка ${r.score} из 100`;
@@ -60,6 +62,12 @@ export function verdictMessage(r: CheckResponse, others: Chain[] = []): string {
   const failed = Object.values(d.sources).includes('fail');
 
   const out: string[] = [head, `${shortAddr(r.address)} · ${chainName(r.chain)}`, ''];
+  if (r.level !== 'unknown' && r.categories?.length) {
+    out.push('По категориям:');
+    for (const c of r.categories) out.push(`${CAT_EMOJI[c.level] ?? '⚪'} ${c.title} — ${c.level === 'unknown' ? 'нет данных' : c.score}`);
+    if (r.confidence) out.push(`Проверено показателей: ${r.confidence.known} из ${r.confidence.total}`);
+    out.push('');
+  }
   for (const f of r.flags.slice(0, 5)) out.push(`${SEV[f.severity] ?? '•'} ${f.title}`);
   if (facts.length) out.push('', ...facts);
   if (failed) out.push('', '⚠️ Часть данных получить не удалось, оценка может быть неполной.');

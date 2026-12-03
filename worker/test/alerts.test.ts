@@ -3,7 +3,7 @@ import { diffSnapshots, isReliable, toSnapshot, type Snapshot } from '../src/ale
 import { AlertStore, MAX_SUBS } from '../src/alerts/store';
 import { handleCallback, handleMessage, parseStartPayload, type BotDeps } from '../src/alerts/bot';
 import { extractAddress, verdictMessage } from '../src/alerts/text';
-import { runAlerts } from '../src/alerts/cron';
+import { runAlerts, isDue } from '../src/alerts/cron';
 import type { KvLike } from '../src/env';
 import type { Chain, CheckResponse, Level } from '../src/types';
 
@@ -26,7 +26,7 @@ function snap(over: Partial<Snapshot> = {}): Snapshot {
 
 function resp(over: Partial<CheckResponse> = {}, level: Level = 'low'): CheckResponse {
   return {
-    chain: 'bsc', address: ADDR, checkedAt: new Date().toISOString(), score: 5, level, flags: [],
+    chain: 'bsc', address: ADDR, checkedAt: new Date().toISOString(), score: 5, level, flags: [], categories: [], confidence: { known: 12, total: 12 },
     details: {
       liquidityUsd: 100_000, buyTax: 0, sellTax: 0, pairAgeHours: 1000, holders: 100, top10Percent: 20,
       ownerRenounced: true, verified: true, sources: { goplus: 'ok', dexscreener: 'ok', honeypot: 'ok' },
@@ -148,6 +148,7 @@ describe('runAlerts', () => {
     const sent: { chat: string; text: string }[] = [];
     let current = first;
     const deps = {
+      respectInterval: false,
       store,
       check: async () => current,
       send: async (chat: string, text: string) => { sent.push({ chat, text }); return 'ok' as const; },
@@ -189,6 +190,40 @@ describe('runAlerts', () => {
     await runAlerts({}, { ...s.deps, send: async (chat: string) => (chat === '1' ? 'blocked' as const : 'ok' as const) });
     expect(await s.store.getSubs('1')).toHaveLength(0);
     expect(await s.store.getSubs('2')).toHaveLength(1);
+  });
+});
+
+describe('частота перепроверок и повторы', () => {
+  const at = (minAgo: number, level: Level) => snap({ level, v: 2, checkedAt: new Date(Date.now() - minAgo * 60_000).toISOString() });
+  it('спокойный токен реже перепроверяется, рискованный чаще', () => {
+    const now = Date.now();
+    expect(isDue(at(60, 'low'), now)).toBe(false);
+    expect(isDue(at(200, 'low'), now)).toBe(true);
+    expect(isDue(at(40, 'medium'), now)).toBe(false);
+    expect(isDue(at(60, 'medium'), now)).toBe(true);
+    expect(isDue(at(26, 'high'), now)).toBe(true);
+    expect(isDue(null, now)).toBe(true);
+  });
+  it('токен с недавней проверкой cron пропускает', async () => {
+    const kv = fakeKv(); const store = new AlertStore(kv);
+    await store.addSub('1', 'bsc', ADDR);
+    await store.putSnap('bsc', ADDR, at(10, 'low'));
+    let calls = 0;
+    const r = await runAlerts({}, { store, check: async () => { calls++; return resp(); }, send: async () => 'ok' });
+    expect(calls).toBe(0);
+    expect(r.checked).toBe(0);
+  });
+  it('одно и то же оповещение не повторяется при «качелях» в течение суток', async () => {
+    const kv = fakeKv(); const store = new AlertStore(kv);
+    await store.addSub('1', 'bsc', ADDR);
+    const sent: string[] = [];
+    let cur = resp();
+    const deps = { respectInterval: false, store, check: async () => cur, send: async (_c: string, t: string) => { sent.push(t); return 'ok' as const; } };
+    await runAlerts({}, deps);                       // первый снимок
+    cur = resp({ score: 90 }, 'high'); await runAlerts({}, deps);   // тревога
+    cur = resp(); await runAlerts({}, deps);         // вернулось в норму
+    cur = resp({ score: 90 }, 'high'); await runAlerts({}, deps);   // то же самое снова
+    expect(sent).toHaveLength(1);
   });
 });
 
@@ -273,6 +308,23 @@ describe('extractAddress и verdictMessage', () => {
     expect(t).toContain('🔴 Токен нельзя продать');
     expect(t).toContain('Деньги в пуле');
     expect(t).toContain('не гарантия');
+  });
+  it('в вердикте есть разбивка по категориям и число проверенных показателей', () => {
+    const r = resp({ score: 40, categories: [
+      { id: 'contract', title: 'Контракт', score: 9, level: 'low' },
+      { id: 'liquidity', title: 'Ликвидность', score: 55, level: 'high' },
+      { id: 'holders', title: 'Держатели', score: 0, level: 'unknown' },
+    ], confidence: { known: 9, total: 12 } }, 'medium');
+    const t = verdictMessage(r);
+    expect(t).toContain('По категориям:');
+    expect(t).toContain('🟢 Контракт — 9');
+    expect(t).toContain('🔴 Ликвидность — 55');
+    expect(t).toContain('⚪ Держатели — нет данных');
+    expect(t).toContain('Проверено показателей: 9 из 12');
+  });
+  it('без категорий (старый ответ) вердикт не ломается', () => {
+    const t = verdictMessage(resp());
+    expect(t).not.toContain('По категориям');
   });
 
   it('бот не проверяет нулевой адрес', async () => {

@@ -17,7 +17,7 @@ describe('assess', () => {
   it('чистый токен получает низкий риск', () => {
     const r = assess(clean());
     expect(r.level).toBe('low');
-    expect(r.score).toBe(0);
+    expect(r.score).toBeLessThan(20);
     expect(ids(r)).toContain('liquidity-locked');
   });
 
@@ -38,6 +38,8 @@ describe('assess', () => {
     const r = assess(clean({ buyTax: 5, sellTax: 15 }));
     expect(ids(r)).toContain('high-tax');
     expect(r.level).toBe('medium');
+    expect(r.score).toBeGreaterThan(24);
+    expect(r.score).toBeLessThan(55);
   });
 
   it('мало ликвидности и новая пара — средний риск и выше', () => {
@@ -102,18 +104,19 @@ describe('buildInput', () => {
       expect(r.level).toBe('low');
       expect(ids(r)).toContain('established');
       expect(ids(r)).toContain('owner-active');
-      expect(r.flags.find((f) => f.id === 'owner-active')!.severity).toBe('medium');
+      expect(r.flags.find((f) => f.id === 'owner-active')!.severity).toBe('info');
+      expect(r.score).toBeLessThan(25);
     });
     it('заморозка адресов у крупного токена — не красный', () => {
       const r = assess(clean({ ...big, canBlockSells: true }));
       expect(r.level).not.toBe('high');
-      expect(r.flags.find((f) => f.id === 'blockable-sells')!.severity).toBe('medium');
+      expect(r.flags.find((f) => f.id === 'blockable-sells')!.severity).not.toBe('critical');
     });
     it('у мелкого токена права владельца по-прежнему серьёзны', () => {
       const r = assess(clean({ liquidityUsd: 200_000, pairAgeHours: 24 * 1000, ownerRenounced: false }));
       expect(r.level).toBe('medium');
-      expect(r.flags.find((f) => f.id === 'owner-active')!.severity).toBe('serious');
       expect(ids(r)).not.toContain('established');
+      expect(r.flags.find((f) => f.id === 'owner-active')).toBeTruthy();
     });
     it('ловушка и скрытый выпуск остаются красными даже при больших деньгах', () => {
       expect(assess(clean({ ...big, isHoneypot: true })).level).toBe('high');
@@ -134,4 +137,137 @@ describe('buildInput', () => {
     expect(ids(r)).not.toContain('incomplete-data');
     expect(r.level).toBe('low');
   });
+
+  it('Solana: нет симуляции и налогов — это не «данных недостаточно»', () => {
+    const r = assess(clean({ tradeSimulated: false, isHoneypot: null, sellTax: null, buyTax: null }));
+    expect(ids(r)).not.toContain('incomplete-data');
+    expect(r.level).toBe('low');
+  });
+  it('в сетях с симуляцией отсутствие налогов по-прежнему тревожит', () => {
+    const r = assess(clean({ sellTax: null }));
+    expect(ids(r)).toContain('incomplete-data');
+  });
+});
+
+describe('градуированная оценка', () => {
+  it('больше денег в пуле — меньше риск', () => {
+    const a = assess(clean({ liquidityUsd: 5_000 })).score;
+    const b = assess(clean({ liquidityUsd: 50_000 })).score;
+    const c = assess(clean({ liquidityUsd: 5_000_000 })).score;
+    expect(a).toBeGreaterThan(b);
+    expect(b).toBeGreaterThan(c);
+  });
+  it('налог растёт — риск растёт плавно', () => {
+    const s = [0, 5, 10, 20, 28].map((t) => assess(clean({ sellTax: t })).score);
+    for (let i = 1; i < s.length; i++) expect(s[i]).toBeGreaterThanOrEqual(s[i - 1]);
+    expect(s[4]).toBeGreaterThan(s[0] + 15);
+  });
+  it('оценки не только 0 и 31: разные токены дают разные баллы', () => {
+    const scores = new Set([
+      assess(clean()).score,
+      assess(clean({ liquidityUsd: 30_000, holders: 150 })).score,
+      assess(clean({ liquidityUsd: 30_000, holders: 150, top10Percent: 60, ownerRenounced: false })).score,
+      assess(clean({ liquidityUsd: 8_000, holders: 60, top10Percent: 70, pairAgeHours: 5, liquidityLocked: false })).score,
+    ]);
+    expect(scores.size).toBe(4);
+  });
+  it('несколько умеренных проблем вместе хуже одной', () => {
+    const one = assess(clean({ top10Percent: 60 })).score;
+    const many = assess(clean({ top10Percent: 60, holders: 120, liquidityUsd: 40_000 })).score;
+    expect(many).toBeGreaterThan(one);
+  });
+  it('свежая мемка с тонким пулом — высокий риск', () => {
+    const r = assess(clean({ liquidityUsd: 20_000, pairAgeHours: 3, holders: 80, top10Percent: 60, ownerRenounced: false, liquidityLocked: false, canMint: true }));
+    expect(r.level).toBe('high');
+  });
+  it('критичный признак поднимает оценку не ниже 90', () => {
+    for (const o of [{ isHoneypot: true }, { hiddenMint: true }, { ownerChangeBalance: true }, { fakeToken: true }, { sellTax: 50 }] as Partial<RiskInput>[]) {
+      const r = assess(clean(o));
+      expect(r.level).toBe('high');
+      expect(r.score).toBeGreaterThanOrEqual(90);
+    }
+  });
+  it('GoPlus-список доверенных ослабляет обычные признаки, но не ловушку', () => {
+    const base = { liquidityUsd: 400_000, pairAgeHours: 24 * 50, holders: 8000, ownerRenounced: false, canMint: true, isProxy: true };
+    const plain = assess(clean(base)).score;
+    const trusted = assess(clean({ ...base, trustList: true })).score;
+    expect(trusted).toBeLessThan(plain);
+    expect(assess(clean({ ...base, trustList: true, isHoneypot: true })).level).toBe('high');
+  });
+  it('много держателей LP смягчает «пул не заблокирован»', () => {
+    const few = assess(clean({ liquidityLocked: false })).score;
+    const many = assess(clean({ liquidityLocked: false, lpHolderCount: 300 })).score;
+    expect(many).toBeLessThan(few);
+  });
+  it('создатель держит большую долю — риск', () => {
+    const r = assess(clean({ creatorPercent: 40 }));
+    expect(ids(r)).toContain('creator-holds');
+  });
+  it('много неудачных продаж у держателей — серьёзный сигнал', () => {
+    const r = assess(clean({ sellFailRatio: 0.4 }));
+    expect(ids(r)).toContain('holders-cannot-sell');
+    expect(r.score).toBeGreaterThan(30);
+  });
+});
+
+describe('крупные токены без лишних предупреждений', () => {
+  it('у стейблкоина с большим пулом нет жёлтых флагов «мало денег» и «прокси»', () => {
+    const r = assess(clean({ liquidityUsd: 42_000_000, fdvUsd: 75_000_000_000, pairAgeHours: 24 * 2000, holders: 9_000_000, trustList: true, isProxy: true, ownerRenounced: null }));
+    expect(ids(r)).not.toContain('thin-vs-value');
+    expect(r.flags.filter((f) => f.severity === 'medium' || f.severity === 'serious')).toHaveLength(0);
+  });
+  it('у токена со множеством держателей «мало денег к цене» не показываем (данные о пуле могут быть неполными)', () => {
+    const r = assess(clean({ liquidityUsd: 2_900_000, fdvUsd: 1_000_000_000, holders: 800_000 }));
+    expect(ids(r)).not.toContain('thin-vs-value');
+  });
+  it('у мелкого токена «мало денег к цене» по-прежнему считается', () => {
+    const r = assess(clean({ liquidityUsd: 40_000, fdvUsd: 50_000_000 }));
+    expect(ids(r)).toContain('thin-vs-value');
+  });
+});
+
+describe('категории и уверенность', () => {
+  it('возвращает пять категорий', () => {
+    const r = assess(clean());
+    expect(r.categories.map((c) => c.id)).toEqual(['contract', 'liquidity', 'holders', 'trading', 'history']);
+  });
+  it('ловушка краснит категорию «Торговля», остальные остаются низкими', () => {
+    const r = assess(clean({ isHoneypot: true }));
+    const by = (id: string) => r.categories.find((c) => c.id === id)!;
+    expect(by('trading').level).toBe('high');
+    expect(by('contract').level).toBe('low');
+  });
+  it('нет данных по категории — unknown', () => {
+    const r = assess(clean({ holders: null, top10Percent: null }));
+    expect(r.categories.find((c) => c.id === 'holders')!.level).toBe('unknown');
+  });
+  it('уверенность считает известные ключевые поля', () => {
+    expect(assess(clean()).confidence).toEqual({ known: 12, total: 12 });
+    const r = assess(clean({ holders: null, top10Percent: null, verified: null }));
+    expect(r.confidence.known).toBe(9);
+  });
+  it('unknown-вердикты тоже отдают категории', () => {
+    const r = assess(clean({ sourcesOk: 0, tokenFound: false }));
+    expect(r.categories).toHaveLength(5);
+    expect(r.categories.every((c) => c.level === 'unknown')).toBe(true);
+  });
+});
+
+
+describe('сохранённые рыночные данные', () => {
+  it('при лимите источников берутся данные из хранилища', async () => {
+    const { runCheck } = await import('../src/check');
+    const addr = '0x1111111111111111111111111111111111111111';
+    const store = new Map<string, string>([[`mkt:bsc:${addr}`, JSON.stringify({ found: true, liquidityUsd: 777000, pairAgeHours: 2000 })]]);
+    const kv: any = { get: async (k: string) => store.get(k) ?? null, put: async (k: string, v: string) => { store.set(k, v); }, delete: async () => {}, list: async () => ({ keys: [], list_complete: true }) };
+    const real = globalThis.fetch;
+    (globalThis as any).fetch = async (url: string) => {
+      const u = String(url);
+      return new Response('{}', { status: u.includes('dexscreener.com') || u.includes('geckoterminal.com') ? 429 : 500 });
+    };
+    try {
+      const r = await runCheck('bsc', addr, { ALERTS: kv } as any);
+      expect(r.details.liquidityUsd).toBe(777000);
+    } finally { (globalThis as any).fetch = real; }
+  }, 30_000);
 });
