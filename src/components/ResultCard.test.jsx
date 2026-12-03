@@ -61,4 +61,17 @@ describe('ResultCard', () => {
     render(<ResultCard data={data} isFav={false} onToggleFav={() => {}} />);
     expect(screen.queryByText(/Проверено показателей/)).toBeNull();
   });
+  it('«Что это значит?» есть у тревожного флага с пояснением, у плюсов нет', () => {
+    const withHelp = {
+      ...data,
+      flags: [
+        { id: 'honeypot', severity: 'critical', title: 'Токен нельзя продать', explanation: 'Это ловушка.', help: 'Подробное объяснение для новичка.' },
+        { id: 'verified', severity: 'positive', title: 'Код контракта открыт', explanation: 'Можно проверить.', help: 'Не должно показываться.' },
+      ],
+    };
+    render(<ResultCard data={withHelp} isFav={false} onToggleFav={() => {}} />);
+    expect(screen.getAllByText('Что это значит?')).toHaveLength(1);
+    expect(screen.getByText('Подробное объяснение для новичка.')).toBeTruthy();
+    expect(screen.queryByText('Не должно показываться.')).toBeNull();
+  });
 });

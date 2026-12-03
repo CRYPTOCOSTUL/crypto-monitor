@@ -9,7 +9,8 @@ import { AlertStore, MAX_SUBS } from './store';
 import { isReliable, toSnapshot } from './diff';
 import { createLinkCode, prettyCode } from './link';
 import { answerCallback, sendMessage, sendTyping, type Markup } from './telegram';
-import { EVM_CHAINS, HELP, chainName, extractAddress, extractUrl, isKnownHost, portfolioMessage, shortAddr, siteLink, siteMessage, verdictMessage, walletMessage } from './text';
+import { EVM_CHAINS, HELP, chainName, compareMessage, explainMessage, extractAddress, extractUrl, isKnownHost, portfolioMessage, shortAddr, siteLink, siteMessage, verdictMessage, walletMessage } from './text';
+import { DEFAULT_AMOUNT, MAX_AMOUNT, MIN_AMOUNT, parseAmount, simulate, whatifMessage } from './whatif';
 import { cachedSiteRisk, cachedWalletRisk } from '../threatCheck';
 import { hostOf, type SiteRisk, type WalletRisk } from '../sources/threats';
 
@@ -83,6 +84,7 @@ async function checkOnChain(chatId: string, chain: Chain, address: string, other
   const row = [{ text: '🔔 Следить', callback_data: `w:${chain}:${address}` }];
   const link = siteLink(d.siteUrl, chain, address);
   const keyboard: Markup['inline_keyboard'] = [link ? [...row, { text: '🌐 На сайте', url: link }] : row];
+  if (r.flags.some((f) => f.severity !== 'positive' && f.help)) keyboard.push([{ text: '❓ Что это значит?', callback_data: `x:${chain}:${address}` }]);
   if (others.length) keyboard.push(...chainButtons(address, others));
   await d.send(chatId, verdictMessage(r, others), { inline_keyboard: keyboard });
 }
@@ -107,6 +109,58 @@ async function checkSite(chatId: string, url: string, d: BotDeps): Promise<void>
     await d.send(chatId, siteMessage(await d.site(url)));
   } catch {
     await d.send(chatId, 'Не получилось проверить сайт. Попробуйте ещё раз чуть позже.');
+  }
+}
+
+// ---- Сравнение двух токенов ----
+async function resolveToken(found: { kind: 'evm' | 'sol'; address: string }, d: BotDeps): Promise<{ chain: Chain; address: string } | null> {
+  if (found.kind === 'sol') return { chain: 'sol', address: found.address };
+  if (isSpecialEvm(found.address)) return null;
+  const chains = d.detect ? await d.detect(found.address) : null;
+  return chains && chains.length ? { chain: chains[0].chain, address: found.address } : null;
+}
+
+async function compareTokens(chatId: string, arg: string, d: BotDeps): Promise<void> {
+  const found = arg.split(/[\s,;]+/).map((t) => extractAddress(t)).filter((x): x is NonNullable<typeof x> => x !== null);
+  if (found.length < 2) { await d.send(chatId, 'Пришлите два адреса токенов: /compare 0x… 0x…'); return; }
+  if (found[0].address.toLowerCase() === found[1].address.toLowerCase()) { await d.send(chatId, 'Это один и тот же токен. Пришлите два разных адреса.'); return; }
+  if (d.allow && (!d.allow(chatId) || !d.allow(chatId))) { await d.send(chatId, 'Слишком много проверок подряд. Подождите минуту и попробуйте снова.'); return; }
+  await d.typing?.(chatId);
+  try {
+    const [ta, tb] = await Promise.all([resolveToken(found[0], d), resolveToken(found[1], d)]);
+    if (!ta || !tb) {
+      await d.send(chatId, `Не удалось определить сеть ${!ta ? 'первого' : 'второго'} токена. Проверьте его отдельно, выбрав сеть, и сравните снова.`);
+      return;
+    }
+    const [ra, rb] = await Promise.all([d.check(ta.chain, ta.address), d.check(tb.chain, tb.address)]);
+    await d.send(chatId, compareMessage(ra, rb));
+  } catch {
+    await d.send(chatId, 'Не получилось сравнить. Попробуйте ещё раз чуть позже.');
+  }
+}
+
+// ---- «Что если вложить $N» ----
+async function whatIf(chatId: string, arg: string, d: BotDeps): Promise<void> {
+  const parts = arg.split(/[\s;]+/).filter(Boolean);
+  let amount = DEFAULT_AMOUNT;
+  let found: { kind: 'evm' | 'sol'; address: string } | null = null;
+  for (const t of parts) {
+    const n = parseAmount(t);
+    if (n !== null) { amount = n; continue; }
+    found = found ?? extractAddress(t);
+  }
+  if (!found) { await d.send(chatId, 'Пришлите сумму в долларах и адрес токена: /whatif 100 0x…'); return; }
+  if (amount < MIN_AMOUNT || amount > MAX_AMOUNT) { await d.send(chatId, `Сумма должна быть от $${MIN_AMOUNT} до $${MAX_AMOUNT.toLocaleString('en-US')}.`); return; }
+  if (d.allow && !d.allow(chatId)) { await d.send(chatId, 'Слишком много проверок подряд. Подождите минуту и попробуйте снова.'); return; }
+  await d.typing?.(chatId);
+  try {
+    const t = await resolveToken(found, d);
+    if (!t) { await d.send(chatId, 'Не удалось определить сеть токена. Сначала проверьте его обычным сообщением и выберите сеть.'); return; }
+    const r = await d.check(t.chain, t.address);
+    if (r.level === 'unknown') { await d.send(chatId, 'По этому токену данных пока мало, посчитать честно не получится.'); return; }
+    await d.send(chatId, whatifMessage(r, simulate(amount, r), `${shortAddr(t.address)} · ${chainName(t.chain)}`));
+  } catch {
+    await d.send(chatId, 'Не получилось посчитать. Попробуйте ещё раз чуть позже.');
   }
 }
 
@@ -157,6 +211,10 @@ export async function handleMessage(chatId: string, text: string, d: BotDeps): P
     await d.send(chatId, ['Слежу за:', ...subs.map((s, i) => `${i + 1}. ${shortAddr(s.address)} (${chainName(s.chain)})`), '', 'Отписаться: /stop 1 или /stop all'].join('\n'));
     return;
   }
+
+  if (cmd === 'whatif' || cmd === 'if') { await whatIf(chatId, arg, d); return; }
+
+  if (cmd === 'compare' || cmd === 'cmp') { await compareTokens(chatId, arg, d); return; }
 
   if (cmd === 'wallet' || cmd === 'w') {
     const found = extractAddress(arg);
@@ -214,9 +272,15 @@ export async function handleMessage(chatId: string, text: string, d: BotDeps): P
 // ---- Нажатия на кнопки ----
 export async function handleCallback(chatId: string, callbackId: string, data: string, d: BotDeps): Promise<void> {
   await d.answer?.(callbackId);
-  const m = /^([wc]):(\w+):(\S+)$/.exec(data);
+  const m = /^([wcx]):(\w+):(\S+)$/.exec(data);
   const v = m ? validateInput(m[2], m[3]) : null;
   if (!m || !v || !v.ok) return;
+  if (m[1] === 'x') {
+    if (d.allow && !d.allow(chatId)) { await d.send(chatId, 'Слишком много запросов подряд. Подождите минуту.'); return; }
+    try { await d.send(chatId, explainMessage(await d.check(v.chain, v.address))); }
+    catch { await d.send(chatId, 'Не получилось получить объяснение. Попробуйте ещё раз чуть позже.'); }
+    return;
+  }
   if (m[1] === 'w') await d.send(chatId, await subscribe(chatId, v.chain, v.address, d));
   else await checkOnChain(chatId, v.chain, v.address, [], d);
 }

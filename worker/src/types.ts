@@ -10,6 +10,7 @@ export interface Flag {
   severity: Severity;
   title: string;
   explanation: string;
+  help?: string; // объяснение простыми словами: что это, чем опасно, что делать
 }
 
 // Нормализованные данные о токене. null = данных нет.

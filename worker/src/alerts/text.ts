@@ -38,6 +38,8 @@ export const HELP = [
   'Команды:',
   '/list — за чем я слежу',
   '/portfolio — сводка по риску всех токенов из списка',
+  '/whatif 100 0x… — сколько получите и вернёте, если вложить $100',
+  '/compare A B — сравнить два токена: у кого риск ниже',
   '/wallet 0x… — проверить кошелёк: не связан ли со скамом',
   '/site ссылка — проверить сайт на фишинг',
   '/link — код, чтобы увидеть свой список на сайте',
@@ -177,4 +179,47 @@ export function siteMessage(r: SiteRisk): string {
   if (r.level === 'high') return [`🔴 Фишинговый сайт: ${h}`, '', 'Не открывайте его, не подключайте кошелёк и не подписывайте ничего.', r.source ? `Источник: ${r.source}` : ''].filter(Boolean).join('\n');
   if (r.level === 'low') return [`🟢 Сайт ${h} не найден в базах фишинга (GoPlus, OpenPhish, Phishing.Database).`, CAUTION_TAIL, 'Подключая кошелёк, проверяйте адрес сайта сами.'].join('\n');
   return `⚪ Не удалось проверить сайт ${h}. Попробуйте чуть позже.`;
+}
+
+// ---- Сравнение двух токенов (/compare) ----
+const DOT: Record<string, string> = { low: '🟢', medium: '🟡', high: '🔴', unknown: '⚪' };
+const WORD: Record<string, string> = { low: 'низкий', medium: 'средний', high: 'высокий', unknown: 'нет данных' };
+const val = (v: number | null, f: (n: number) => string) => (v === null ? '?' : f(v));
+
+// Меньше риска — тот, у кого ниже оценка; при разнице меньше 5 баллов считаем, что примерно одинаково
+export function compareWinner(a: CheckResponse, b: CheckResponse): 'a' | 'b' | 'tie' | null {
+  if (a.level === 'unknown' || b.level === 'unknown') return null;
+  if (Math.abs(a.score - b.score) < 5) return 'tie';
+  return a.score < b.score ? 'a' : 'b';
+}
+
+export function compareMessage(a: CheckResponse, b: CheckResponse): string {
+  const side = (tag: string, r: CheckResponse) => {
+    const d = r.details;
+    const head = `${tag} · ${shortAddr(r.address)} · ${chainName(r.chain)}`;
+    const score = r.level === 'unknown' ? WORD.unknown : `${WORD[r.level]}, ${r.score} из 100`;
+    return [`${DOT[r.level]} ${head}`, `   Риск: ${score}`,
+      `   Пул: ${val(d.liquidityUsd, money)} · налог ${val(d.buyTax, pct)}/${val(d.sellTax, pct)} · владельцев ${val(d.holders, (n) => Math.round(n).toLocaleString('en-US'))}`];
+  };
+  const w = compareWinner(a, b);
+  const verdict = w === 'a' ? '✅ Риск ниже у токена A.' : w === 'b' ? '✅ Риск ниже у токена B.'
+    : w === 'tie' ? '⚖️ Риск примерно одинаковый.' : '⚪ По одному из токенов данных мало, честно сравнить нельзя.';
+  const rows: string[] = [];
+  for (const ca of a.categories ?? []) {
+    const cb = (b.categories ?? []).find((x) => x.id === ca.id);
+    if (!cb) continue;
+    rows.push(`• ${ca.title}: A — ${catWord(ca.level, ca.score)}, B — ${catWord(cb.level, cb.score)}`);
+  }
+  return ['⚖️ Сравнение', '', ...side('A', a), '', ...side('B', b), '', verdict,
+    ...(rows.length ? ['', 'По категориям:', ...rows] : []), '', 'Это не гарантия и не совет по инвестициям.'].join('\n');
+}
+
+// ---- «Что это значит?»: объяснение флагов простыми словами ----
+const SEV_DOT: Record<string, string> = { critical: '🔴', serious: '🔴', medium: '🟡', info: '⚪' };
+export function explainMessage(r: CheckResponse): string {
+  const flags = r.flags.filter((f) => f.severity !== 'positive' && f.help).slice(0, 6);
+  if (!flags.length) return 'Тревожных признаков у этого токена не нашли, объяснять нечего.';
+  return ['❓ Что это значит', `${shortAddr(r.address)} · ${chainName(r.chain)}`, '',
+    ...flags.flatMap((f) => [`${SEV_DOT[f.severity] ?? '•'} ${f.title}`, f.help as string, '']),
+    'Это не совет по инвестициям: решение всегда за вами.'].join('\n');
 }

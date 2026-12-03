@@ -17,6 +17,22 @@ export function catWord(level, score) {
   return level === 'medium' ? 'есть замечания' : 'опасно';
 }
 
+// Один флаг: заголовок, короткое пояснение и раскрывающееся «Что это значит?» простыми словами
+function FlagItem({ flag: f }) {
+  return (
+    <li className={`flag sev-${f.severity}`}>
+      <strong>{f.title}</strong>
+      <span>{f.explanation}</span>
+      {f.help && f.severity !== 'positive' && (
+        <details className="flag-help">
+          <summary>Что это значит?</summary>
+          <p>{f.help}</p>
+        </details>
+      )}
+    </li>
+  );
+}
+
 export default function ResultCard({ data, isFav, onToggleFav }) {
   const [copied, setCopied] = useState(false);
   const info = levelInfo(data.level);
@@ -69,10 +85,7 @@ export default function ResultCard({ data, isFav, onToggleFav }) {
 
       <ul className="flags">
         {main.map((f) => (
-          <li key={f.id} className={`flag sev-${f.severity}`}>
-            <strong>{f.title}</strong>
-            <span>{f.explanation}</span>
-          </li>
+          <FlagItem key={f.id} flag={f} />
         ))}
       </ul>
 
@@ -94,10 +107,7 @@ export default function ResultCard({ data, isFav, onToggleFav }) {
         {data.flags.length > MAIN_FLAGS && (
           <ul className="flags rest">
             {data.flags.slice(MAIN_FLAGS).map((f) => (
-              <li key={f.id} className={`flag sev-${f.severity}`}>
-                <strong>{f.title}</strong>
-                <span>{f.explanation}</span>
-              </li>
+              <FlagItem key={f.id} flag={f} />
             ))}
           </ul>
         )}

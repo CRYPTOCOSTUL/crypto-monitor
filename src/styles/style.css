@@ -120,3 +120,6 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .safety-form input{width:100%}
 .with-icon{display:inline-flex;align-items:center;gap:6px}
 .icon{flex:none}
+.flag-help{margin-top:4px}
+.flag-help summary{cursor:pointer;font-size:13px;color:var(--accent)}
+.flag-help p{margin:6px 0 0;font-size:14px;color:var(--ink)}

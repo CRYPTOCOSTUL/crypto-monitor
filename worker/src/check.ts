@@ -1,4 +1,5 @@
 // check.ts — полная проверка токена: три источника + оценка риска.
+import { helpFor } from './risk/help';
 import { fetchGoPlus } from './sources/goplus';
 import { fetchDex } from './sources/dexscreener';
 import { fetchHoneypot, supportsHoneypot } from './sources/honeypot';
@@ -68,7 +69,7 @@ export async function runCheck(chain: Chain, address: string, env: Env): Promise
     checkedAt: new Date().toISOString(),
     score: risk.score,
     level: risk.level,
-    flags: risk.flags,
+    flags: risk.flags.map((f) => ({ ...f, help: helpFor(f.id) })),
     categories: risk.categories,
     confidence: risk.confidence,
     details: {
@@ -91,7 +92,7 @@ const cache = new TtlCache<CheckResponse>(5 * 60 * 1000, 500);
 // Второй уровень кэша — в KV: общий для всех экземпляров воркера, 15 минут.
 const SHARED_TTL = 15 * 60;
 // Версия модели оценки: при её смене старые ответы из общего кэша не отдаются (увеличивать вместе с SNAP_VERSION)
-const MODEL_VERSION = 2;
+const MODEL_VERSION = 3;
 export async function cachedCheck(chain: Chain, address: string, env: Env): Promise<{ result: CheckResponse; hit: boolean }> {
   const key = `${chain}:${chain === 'sol' ? address : address.toLowerCase()}`;
   const hit = cache.get(key);
