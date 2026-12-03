@@ -1,18 +1,20 @@
 # Крипто-монитор
 
-Список монет с ценой и изменением за 24 ч. Данные: CoinGecko, CoinPaprika, Binance (по очереди).
+Список монет с ценой и изменением за 24 ч (CoinGecko, CoinPaprika, Binance по очереди).
+
+## Запуск
+
+```
+npm install
+npm run dev
+```
+
+Сборка: `npm run build`. Деплой на GitHub Pages идёт автоматически при пуше в `main` (файл `.github/workflows/deploy.yml`).
 
 ## Структура
 
-- `index.html` — разметка
-- `css/style.css` — стили
-- `js/main.js` — точка входа, события
-- `js/api.js` — загрузка данных
-- `js/state.js` — состояние
-- `js/render.js` — отрисовка
-- `js/format.js` — форматирование
-- `js/storage.js` — localStorage
-
-## Локальный запуск
-
-Модули не работают при открытии файла двойным кликом. Используйте расширение Live Server в VS Code («Go Live»).
+- `src/pages/` — страницы
+- `src/components/` — компоненты
+- `src/hooks/` — хуки
+- `src/lib/` — API, форматирование, localStorage
+- `src/styles/` — стили
