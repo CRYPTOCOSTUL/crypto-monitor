@@ -30,3 +30,18 @@ export async function checkToken(chain, address, { signal, baseUrl = API_URL } =
   if (res.status === 400) throw new ApiError('bad_request', (body && body.message) || 'Проверьте адрес и сеть.');
   throw new ApiError('server', 'Сервис проверки работает с перебоями. Попробуйте позже.');
 }
+
+// Определяет сети, где торгуется EVM-токен: [{ chain, liquidityUsd }], самая ликвидная первая.
+// При любой ошибке возвращает null — тогда пользователь выбирает сеть сам.
+export async function detectChains(address, { signal, baseUrl = API_URL } = {}) {
+  if (!baseUrl) return null;
+  try {
+    const res = await fetch(`${baseUrl}/detect?address=${encodeURIComponent(address)}`, { signal });
+    if (!res.ok) return null;
+    const body = await res.json();
+    return Array.isArray(body.chains) ? body.chains : null;
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw e;
+    return null;
+  }
+}

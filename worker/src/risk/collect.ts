@@ -34,7 +34,8 @@ export function buildInput(s: Sources): RiskInput {
     liquidityLocked: pick('liquidityLocked', s.goplus),
     ownerRenounced: pick('ownerRenounced', s.goplus),
     pairAgeHours: pick('pairAgeHours', s.dex, s.honeypot),
-    holders: pick('holders', s.goplus, s.honeypot),
+    // 0 держателей у живого токена — это «нет данных», а не факт
+    holders: ((h) => (h !== null && h > 0 ? h : null))(pick('holders', s.goplus, s.honeypot)),
     top10Percent: pick('top10Percent', s.goplus),
     verified: pick('verified', s.goplus, s.honeypot),
     tokenFound: list(s.goplus, s.dex, s.honeypot).some((x) => x.found),

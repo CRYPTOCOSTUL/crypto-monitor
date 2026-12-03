@@ -18,3 +18,26 @@ export async function fetchDex(chain: Chain, address: string): Promise<SourceSig
 
   return { found: true, liquidityUsd, pairAgeHours };
 }
+
+// --- Определение сети по адресу (только EVM) ---
+const DEX_TO_CHAIN: Record<string, Chain> = { ethereum: 'eth', bsc: 'bsc', base: 'base' };
+
+export interface DetectedChain { chain: Chain; liquidityUsd: number }
+
+// Из списка пар выбирает сети, где токен торгуется; самая ликвидная — первая.
+export function pickChains(pairs: any[]): DetectedChain[] {
+  const sums = new Map<Chain, number>();
+  for (const p of Array.isArray(pairs) ? pairs : []) {
+    const c = DEX_TO_CHAIN[p?.chainId];
+    if (!c) continue;
+    sums.set(c, (sums.get(c) ?? 0) + (Number(p?.liquidity?.usd) || 0));
+  }
+  return [...sums.entries()]
+    .map(([chain, liquidityUsd]) => ({ chain, liquidityUsd }))
+    .sort((a, b) => b.liquidityUsd - a.liquidityUsd);
+}
+
+export async function detectChains(address: string): Promise<DetectedChain[]> {
+  const d = await getJson<any>(`https://api.dexscreener.com/latest/dex/tokens/${address}`);
+  return pickChains(d?.pairs);
+}

@@ -23,7 +23,12 @@ npm run deploy    # публикация в Cloudflare
 - `ALLOWED_ORIGINS` — сайты, которым можно обращаться к воркеру
 - `RATE_LIMIT_PER_MIN` — лимит запросов с одного IP
 
-Секретные ключи в коде не хранятся. Если понадобятся, добавляются командой `wrangler secret put`.
+Секретные ключи в коде не хранятся. Ключи GoPlus (необязательно, но без них быстро упирается лимит):
+
+```
+npx wrangler secret put GOPLUS_APP_KEY
+npx wrangler secret put GOPLUS_APP_SECRET
+```
 
 ## Правила оценки
 

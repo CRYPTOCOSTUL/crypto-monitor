@@ -2,10 +2,64 @@
 // Формат ответа внешнего API нестрогий, поэтому читаем его осторожно (any).
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import type { Chain, SourceSignals } from '../types';
-import { getJson } from '../http';
+import { getJson, postJson } from '../http';
 import { num, flag, isDead } from './util';
 
 const CHAIN_ID: Record<string, string> = { eth: '1', bsc: '56', base: '8453' };
+
+// Ключи GoPlus (необязательно): с ними лимит запросов выше. Хранятся как секреты воркера.
+export interface GoPlusCreds { appKey?: string; appSecret?: string }
+
+let tokenCache: { token: string; expires: number; key: string } | null = null;
+
+async function sha1Hex(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Возвращает заголовок авторизации или пустой объект, если ключей нет или токен получить не удалось.
+async function authHeaders(c: GoPlusCreds): Promise<Record<string, string>> {
+  if (!c.appKey || !c.appSecret) return {};
+  const now = Date.now();
+  if (tokenCache && tokenCache.key === c.appKey && tokenCache.expires > now) {
+    return { authorization: `Bearer ${tokenCache.token}` };
+  }
+  try {
+    const time = Math.floor(now / 1000);
+    const sign = await sha1Hex(c.appKey + time + c.appSecret);
+    const d = await postJson<any>('https://api.gopluslabs.io/api/v1/token', { app_key: c.appKey, time, sign });
+    console.log(`[goplus-auth] token response code=${d?.code} message=${d?.message ?? ''} keys=${Object.keys(d?.result ?? d ?? {}).join(',')}`);
+    const token = d?.result?.access_token ?? d?.access_token;
+    if (!token) throw new Error(`GoPlus token code ${d?.code}`);
+    const ttl = Number(d?.result?.expires_in ?? d?.expires_in) || 3600;
+    tokenCache = { token, key: c.appKey, expires: now + Math.max(60, ttl - 300) * 1000 };
+    return { authorization: `Bearer ${token}` };
+  } catch (e) {
+    console.warn(`[goplus-auth] ${e instanceof Error ? e.message : String(e)}`);
+    return {};
+  }
+}
+
+// GET к GoPlus: пробуем Bearer-токен, затем токен «как есть», затем без авторизации.
+async function gpGet(url: string, c: GoPlusCreds): Promise<any> {
+  const h = await authHeaders(c);
+  const bearer = h.authorization;
+  const attempts: Array<Record<string, string>> = [];
+  if (bearer) { attempts.push(h); attempts.push({ authorization: bearer.replace(/^Bearer /, '') }); }
+  attempts.push({});
+  let last: any = null;
+  for (let i = 0; i < attempts.length; i++) {
+    last = await getJson<any>(url, 6000, attempts[i]);
+    const code = last?.code;
+    if (code === undefined || code === 1) {
+      if (i > 0 && bearer) console.log(`[goplus-auth] сработал вариант авторизации #${i}`);
+      return last;
+    }
+    if (code !== 4012 && code !== 4023 && code !== 4011) return last;
+    if (i === 0) tokenCache = null;
+  }
+  return last;
+}
 
 function top10Percent(holders: any): number | null {
   if (!Array.isArray(holders) || holders.length === 0) return null;
@@ -16,11 +70,9 @@ function top10Percent(holders: any): number | null {
   return sum * 100;
 }
 
-async function fetchEvm(chain: Chain, address: string): Promise<SourceSignals> {
-  const d = await getJson<any>(
-    `https://api.gopluslabs.io/api/v1/token_security/${CHAIN_ID[chain]}?contract_addresses=${address}`
-  );
-  if (d?.code !== undefined && d.code !== 1) throw new Error(`GoPlus code ${d.code}`);
+async function fetchEvm(chain: Chain, address: string, c: GoPlusCreds): Promise<SourceSignals> {
+  const d = await gpGet(`https://api.gopluslabs.io/api/v1/token_security/${CHAIN_ID[chain]}?contract_addresses=${address}`, c);
+  if (d?.code !== undefined && d.code !== 1) { if (d.code === 4012 || d.code === 4023 || d.code === 4011) tokenCache = null; throw new Error(`GoPlus code ${d.code} ${d.message ?? ''}`.trim()); }
   const r = d?.result?.[address.toLowerCase()];
   if (!r || Object.keys(r).length === 0) return { found: false };
 
@@ -66,11 +118,9 @@ async function fetchEvm(chain: Chain, address: string): Promise<SourceSignals> {
   };
 }
 
-async function fetchSolana(address: string): Promise<SourceSignals> {
-  const d = await getJson<any>(
-    `https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=${address}`
-  );
-  if (d?.code !== undefined && d.code !== 1) throw new Error(`GoPlus code ${d.code}`);
+async function fetchSolana(address: string, c: GoPlusCreds): Promise<SourceSignals> {
+  const d = await gpGet(`https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=${address}`, c);
+  if (d?.code !== undefined && d.code !== 1) { if (d.code === 4012 || d.code === 4023 || d.code === 4011) tokenCache = null; throw new Error(`GoPlus code ${d.code} ${d.message ?? ''}`.trim()); }
   const r = d?.result?.[address];
   if (!r || Object.keys(r).length === 0) return { found: false };
 
@@ -91,6 +141,6 @@ async function fetchSolana(address: string): Promise<SourceSignals> {
   };
 }
 
-export function fetchGoPlus(chain: Chain, address: string): Promise<SourceSignals> {
-  return chain === 'sol' ? fetchSolana(address) : fetchEvm(chain, address);
+export function fetchGoPlus(chain: Chain, address: string, creds: GoPlusCreds = {}): Promise<SourceSignals> {
+  return chain === 'sol' ? fetchSolana(address, creds) : fetchEvm(chain, address, creds);
 }

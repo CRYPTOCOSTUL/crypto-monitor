@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import CheckForm from './CheckForm.jsx';
+import * as api from '../lib/api.js';
 
 const EVM = '0x55d398326f99059fF775485246999027B3197955';
 const SOL = 'So11111111111111111111111111111111111111112';
@@ -26,5 +27,32 @@ describe('CheckForm', () => {
     render(<CheckForm onSubmit={() => {}} />);
     fireEvent.change(screen.getByPlaceholderText('0x…'), { target: { value: SOL } });
     expect(screen.getByLabelText('Сеть').value).toBe('sol');
+  });
+
+  it('сам выбирает сеть, где найден токен, и показывает подсказку', async () => {
+    vi.spyOn(api, 'detectChains').mockResolvedValue([
+      { chain: 'bsc', liquidityUsd: 5000 },
+      { chain: 'eth', liquidityUsd: 100 },
+    ]);
+    render(<CheckForm onSubmit={() => {}} />);
+    fireEvent.change(screen.getByPlaceholderText('0x…'), { target: { value: EVM } });
+    await waitFor(() => expect(screen.getByLabelText('Сеть').value).toBe('bsc'));
+    expect(screen.getByRole('status').textContent).toContain('BNB Chain');
+    expect(screen.getByRole('status').textContent).toContain('Ethereum');
+  });
+  it('не перебивает сеть, выбранную вручную после ввода адреса', async () => {
+    vi.spyOn(api, 'detectChains').mockImplementation(
+      () => new Promise((r) => setTimeout(() => r([{ chain: 'bsc', liquidityUsd: 1 }]), 400)));
+    render(<CheckForm onSubmit={() => {}} />);
+    fireEvent.change(screen.getByPlaceholderText('0x…'), { target: { value: EVM } });
+    fireEvent.change(screen.getByLabelText('Сеть'), { target: { value: 'base' } });
+    await waitFor(() => expect(screen.getByRole('status')).toBeTruthy(), { timeout: 2000 });
+    expect(screen.getByLabelText('Сеть').value).toBe('base');
+  });
+  it('если токен нигде не найден — предупреждает', async () => {
+    vi.spyOn(api, 'detectChains').mockResolvedValue([]);
+    render(<CheckForm onSubmit={() => {}} />);
+    fireEvent.change(screen.getByPlaceholderText('0x…'), { target: { value: EVM } });
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('не нашёлся'));
   });
 });

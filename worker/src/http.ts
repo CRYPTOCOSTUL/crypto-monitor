@@ -1,12 +1,24 @@
-// http.ts — запрос JSON с таймаутом.
-export async function getJson<T = unknown>(url: string, timeoutMs = 6000): Promise<T> {
+// http.ts — запросы JSON с таймаутом.
+async function request<T>(url: string, init: RequestInit, timeoutMs: number): Promise<T> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const r = await fetch(url, { signal: ctl.signal, headers: { accept: 'application/json' } });
+    const r = await fetch(url, { ...init, signal: ctl.signal });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return (await r.json()) as T;
   } finally {
     clearTimeout(timer);
   }
+}
+
+export function getJson<T = unknown>(url: string, timeoutMs = 6000, headers: Record<string, string> = {}): Promise<T> {
+  return request<T>(url, { headers: { accept: 'application/json', ...headers } }, timeoutMs);
+}
+
+export function postJson<T = unknown>(url: string, body: unknown, timeoutMs = 6000): Promise<T> {
+  return request<T>(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify(body),
+  }, timeoutMs);
 }

@@ -85,3 +85,5 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .sk-line.short{width:40%}
 @keyframes pulse{50%{opacity:.4}}
 @media (prefers-reduced-motion:reduce){.sk{animation:none}}
+
+.status.hint{font-size:14px}
