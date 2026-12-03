@@ -9,7 +9,9 @@ import { AlertStore, MAX_SUBS } from './store';
 import { isReliable, toSnapshot } from './diff';
 import { createLinkCode, prettyCode } from './link';
 import { answerCallback, sendMessage, sendTyping, type Markup } from './telegram';
-import { EVM_CHAINS, HELP, chainName, extractAddress, portfolioMessage, shortAddr, siteLink, verdictMessage } from './text';
+import { EVM_CHAINS, HELP, chainName, extractAddress, extractUrl, isKnownHost, portfolioMessage, shortAddr, siteLink, siteMessage, verdictMessage, walletMessage } from './text';
+import { cachedSiteRisk, cachedWalletRisk } from '../threatCheck';
+import { hostOf, type SiteRisk, type WalletRisk } from '../sources/threats';
 
 const LEVEL_LINE: Record<string, string> = {
   low: '🟢 низкий риск', medium: '🟡 средний риск', high: '🔴 высокий риск', unknown: '⚪ данных мало',
@@ -31,6 +33,8 @@ export interface BotDeps {
   answer?: (callbackId: string, text?: string) => Promise<unknown>;
   typing?: (chatId: string) => Promise<unknown>;
   allow?: (chatId: string) => boolean; // защита от слишком частых проверок
+  wallet?: (address: string, kind: 'evm' | 'sol') => Promise<WalletRisk>;
+  site?: (url: string) => Promise<SiteRisk>;
   siteUrl?: string;
 }
 
@@ -83,6 +87,29 @@ async function checkOnChain(chatId: string, chain: Chain, address: string, other
   await d.send(chatId, verdictMessage(r, others), { inline_keyboard: keyboard });
 }
 
+// ---- Проверка кошелька и сайта ----
+async function checkWallet(chatId: string, found: { kind: 'evm' | 'sol'; address: string }, d: BotDeps): Promise<void> {
+  if (!d.wallet) { await d.send(chatId, 'Проверка кошельков сейчас недоступна.'); return; }
+  if (d.allow && !d.allow(chatId)) { await d.send(chatId, 'Слишком много проверок подряд. Подождите минуту и попробуйте снова.'); return; }
+  await d.typing?.(chatId);
+  try {
+    await d.send(chatId, walletMessage(found.address, await d.wallet(found.address, found.kind)));
+  } catch {
+    await d.send(chatId, 'Не получилось проверить адрес. Попробуйте ещё раз чуть позже.');
+  }
+}
+
+async function checkSite(chatId: string, url: string, d: BotDeps): Promise<void> {
+  if (!d.site) { await d.send(chatId, 'Проверка сайтов сейчас недоступна.'); return; }
+  if (d.allow && !d.allow(chatId)) { await d.send(chatId, 'Слишком много проверок подряд. Подождите минуту и попробуйте снова.'); return; }
+  await d.typing?.(chatId);
+  try {
+    await d.send(chatId, siteMessage(await d.site(url)));
+  } catch {
+    await d.send(chatId, 'Не получилось проверить сайт. Попробуйте ещё раз чуть позже.');
+  }
+}
+
 // ---- Сообщение с адресом ----
 async function checkAddress(chatId: string, found: { kind: 'evm' | 'sol'; address: string }, d: BotDeps): Promise<void> {
   if (found.kind === 'sol') { await checkOnChain(chatId, 'sol', found.address, [], d); return; }
@@ -105,6 +132,10 @@ export async function handleMessage(chatId: string, text: string, d: BotDeps): P
   const m = /^\/(\w+)(?:@\w+)?\s*(.*)$/s.exec(text.trim());
 
   if (!m) {
+    // Ссылка на сторонний сайт — проверяем на фишинг; ссылки на эксплореры и DEX просто разбираем на адрес токена
+    const url = extractUrl(text);
+    const host = url ? hostOf(url) : null;
+    if (url && host && !isKnownHost(host)) { await checkSite(chatId, url, d); return; }
     const found = extractAddress(text);
     if (found) await checkAddress(chatId, found, d); else await d.send(chatId, HELP);
     return;
@@ -124,6 +155,18 @@ export async function handleMessage(chatId: string, text: string, d: BotDeps): P
     const subs = await d.store.getSubs(chatId);
     if (!subs.length) { await d.send(chatId, 'Вы пока ни за чем не следите. Пришлите адрес токена и нажмите «Следить».'); return; }
     await d.send(chatId, ['Слежу за:', ...subs.map((s, i) => `${i + 1}. ${shortAddr(s.address)} (${chainName(s.chain)})`), '', 'Отписаться: /stop 1 или /stop all'].join('\n'));
+    return;
+  }
+
+  if (cmd === 'wallet' || cmd === 'w') {
+    const found = extractAddress(arg);
+    if (found) await checkWallet(chatId, found, d); else await d.send(chatId, 'Пришлите адрес кошелька: /wallet 0x…');
+    return;
+  }
+
+  if (cmd === 'site' || cmd === 'url') {
+    const url = extractUrl(arg);
+    if (url) await checkSite(chatId, url, d); else await d.send(chatId, 'Пришлите ссылку: /site https://…');
     return;
   }
 
@@ -197,6 +240,8 @@ export async function handleUpdate(update: unknown, env: Env, overrides: Partial
     answer: overrides.answer ?? ((id, t) => answerCallback(token, id, t)),
     typing: overrides.typing ?? ((id) => sendTyping(token, id)),
     allow: overrides.allow ?? ((id) => checkLimiter.check(id).ok),
+    wallet: overrides.wallet ?? ((a, kind) => cachedWalletRisk(env, a, kind)),
+    site: overrides.site ?? ((u) => cachedSiteRisk(env, u)),
     siteUrl: env.SITE_URL,
   };
 

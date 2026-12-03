@@ -2,6 +2,7 @@
 import type { Chain, CheckResponse } from '../types';
 import type { Snapshot } from './diff';
 import type { Sub } from './store';
+import type { SiteRisk, WalletRisk } from '../sources/threats';
 
 const NAMES: Record<Chain, string> = {
   eth: 'Ethereum', bsc: 'BNB Chain', base: 'Base', arb: 'Arbitrum', poly: 'Polygon', op: 'Optimism', avax: 'Avalanche', sol: 'Solana',
@@ -37,6 +38,8 @@ export const HELP = [
   'Команды:',
   '/list — за чем я слежу',
   '/portfolio — сводка по риску всех токенов из списка',
+  '/wallet 0x… — проверить кошелёк: не связан ли со скамом',
+  '/site ссылка — проверить сайт на фишинг',
   '/link — код, чтобы увидеть свой список на сайте',
   '/stop 2 — перестать следить за токеном №2 из списка',
   '/stop all — отписаться от всего',
@@ -134,4 +137,44 @@ export function portfolioMessage(items: { sub: Sub; snap: Snapshot | null }[], n
   });
   out.push('', 'Оценка по последней проверке. Подробности: пришлите адрес токена.', DISCLAIMER);
   return out.join('\n');
+}
+
+// ---- Ссылки: разбор и безопасный показ ----
+// Ссылки на эти сайты — не повод для проверки на фишинг: из них просто достаём адрес токена
+const KNOWN_HOSTS = /(^|\.)(etherscan\.io|bscscan\.com|basescan\.org|arbiscan\.io|polygonscan\.com|snowtrace\.io|solscan\.io|dexscreener\.com|geckoterminal\.com|birdeye\.so|dextools\.io|gmgn\.ai|pump\.fun|coingecko\.com|coinmarketcap\.com)$/i;
+export const isKnownHost = (host: string) => KNOWN_HOSTS.test(host);
+
+// Первая ссылка в тексте: с http(s):// или сообщение, состоящее только из домена
+export function extractUrl(text: string): string | null {
+  const t = text.trim();
+  const full = /https?:\/\/[^\s<>"']+/i.exec(t);
+  if (full) return full[0];
+  if (!/\s/.test(t) && /^(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#]\S*)?$/i.test(t)) return t;
+  return null;
+}
+
+// Сайт показываем «обезвреженным» (точки в скобках), чтобы Telegram не делал ссылку и превью опасной страницы
+export const defang = (host: string) => host.replace(/\./g, '[.]');
+
+const CAUTION_TAIL = 'Это не гарантия: новый мошеннический адрес или сайт в базах может появиться не сразу.';
+
+export function walletMessage(address: string, r: WalletRisk): string {
+  const who = shortAddr(address);
+  if (r.level === 'high') {
+    return [`🔴 Опасный адрес · ${who}`, '', ...r.reasons.map((x) => `• ${x}`), '',
+      'Не отправляйте на него деньги и не принимайте от него токены и приглашения.',
+      r.source ? `Источник: ${r.source}` : ''].filter((l, i, a) => !(l === '' && (a[i - 1] === '' || i === a.length - 1))).join('\n');
+  }
+  if (r.level === 'medium') {
+    return [`🟡 Адрес с оговорками · ${who}`, '', ...r.reasons.map((x) => `• ${x}`), '', CAUTION_TAIL].join('\n');
+  }
+  if (r.level === 'low') return [`🟢 Адрес ${who} не найден в базах вредоносных (GoPlus).`, CAUTION_TAIL].join('\n');
+  return `⚪ Не удалось проверить адрес ${who}. Попробуйте чуть позже.`;
+}
+
+export function siteMessage(r: SiteRisk): string {
+  const h = defang(r.host);
+  if (r.level === 'high') return [`🔴 Фишинговый сайт: ${h}`, '', 'Не открывайте его, не подключайте кошелёк и не подписывайте ничего.', r.source ? `Источник: ${r.source}` : ''].filter(Boolean).join('\n');
+  if (r.level === 'low') return [`🟢 Сайт ${h} не найден в базах фишинга (GoPlus, OpenPhish, Phishing.Database).`, CAUTION_TAIL, 'Подключая кошелёк, проверяйте адрес сайта сами.'].join('\n');
+  return `⚪ Не удалось проверить сайт ${h}. Попробуйте чуть позже.`;
 }

@@ -41,7 +41,7 @@ async function authHeaders(c: GoPlusCreds): Promise<Record<string, string>> {
 }
 
 // GET к GoPlus: пробуем Bearer-токен, затем токен «как есть», затем без авторизации.
-async function gpGet(url: string, c: GoPlusCreds): Promise<any> {
+export async function gpGet(url: string, c: GoPlusCreds): Promise<any> {
   const h = await authHeaders(c);
   const bearer = h.authorization;
   const attempts: Array<Record<string, string>> = [];

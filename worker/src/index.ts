@@ -1,4 +1,7 @@
 // index.ts — Cloudflare Worker: GET /check и GET /health.
+import { cachedSiteRisk, cachedWalletRisk } from './threatCheck';
+import { hostOf } from './sources/threats';
+import { refreshBlocklists } from './sources/blocklist';
 import { validateInput } from './validate';
 import { configureGecko } from './sources/gecko';
 import { TtlCache } from './cache';
@@ -124,7 +127,7 @@ export default {
 
     try {
       if (url.pathname === '/health') return json({ ok: true }, 200, cors);
-      if (url.pathname !== '/check' && url.pathname !== '/detect') return errorJson(404, 'not_found', 'Такого адреса нет.', cors);
+      if (!['/check', '/detect', '/wallet', '/site'].includes(url.pathname)) return errorJson(404, 'not_found', 'Такого адреса нет.', cors);
 
       // Лимит запросов
       const perMin = Math.max(1, Number(env.RATE_LIMIT_PER_MIN) || 30);
@@ -134,6 +137,28 @@ export default {
       if (!rl.ok) {
         return errorJson(429, 'rate_limited', 'Слишком много запросов. Подождите немного и попробуйте снова.',
           { ...cors, 'retry-after': String(rl.retryAfterSec) });
+      }
+
+      // Проверка кошелька (EVM или Solana)
+      if (url.pathname === '/wallet') {
+        const a = (url.searchParams.get('address') ?? '').trim();
+        const kind = EVM_ADDR.test(a) ? 'evm' : validateInput('sol', a).ok ? 'sol' : null;
+        if (!kind) return errorJson(400, 'bad_request', 'Нужен адрес кошелька: 0x… (EVM) или адрес Solana.', cors);
+        try {
+          return json({ kind, address: a, ...(await cachedWalletRisk(env, a, kind)) }, 200, cors);
+        } catch (e) {
+          console.warn(`[source-fail] wallet: ${e instanceof Error ? e.message : String(e)}`);
+          return errorJson(502, 'check_failed', 'Не удалось проверить адрес. Попробуйте позже.', cors);
+        }
+      }
+
+      // Проверка сайта на фишинг
+      if (url.pathname === '/site') {
+        const raw = (url.searchParams.get('url') ?? '').trim();
+        if (!raw || raw.length > 500 || /\s/.test(raw) || !hostOf(raw) || !hostOf(raw)!.includes('.')) {
+          return errorJson(400, 'bad_request', 'Нужна ссылка или домен сайта, например https://example.com.', cors);
+        }
+        return json(await cachedSiteRisk(env, raw), 200, cors);
       }
 
       // Определение сети по адресу (EVM)
@@ -168,6 +193,7 @@ export default {
   // Запускается по расписанию (Cron Trigger): перепроверка токенов, за которыми следят
   async scheduled(_event: unknown, env: Env, ctx: Ctx): Promise<void> {
     configureGecko(env.COINGECKO_API_KEY);
+    if (env.ALERTS) ctx.waitUntil(refreshBlocklists(env.ALERTS).catch((e) => console.warn(`[blocklist] ${e instanceof Error ? e.message : String(e)}`)));
     ctx.waitUntil(runAlerts(env).catch((e) => console.warn(`[cron] ${e instanceof Error ? e.message : String(e)}`)));
   },
 };

@@ -2,6 +2,8 @@
 import { useState } from 'react';
 import { chainLabel } from '../lib/chains.js';
 import { botLink } from '../lib/alerts.js';
+import { tokenCardModel } from '../lib/shareCard.js';
+import ShareImageButton from './ShareImageButton.jsx';
 import {
   levelInfo, shortAddr, fmtUsd, fmtPercent, fmtAge, fmtBool, fmtCount, SOURCE_STATUS,
 } from '../lib/checkFormat.js';
@@ -103,6 +105,7 @@ export default function ResultCard({ data, isFav, onToggleFav }) {
 
       <div className="actions">
         <button onClick={share}>{copied ? 'Ссылка скопирована' : 'Поделиться'}</button>
+        <ShareImageButton model={tokenCardModel(data)} text={`Проверка токена: ${info.verdict}`} />
         <button onClick={onToggleFav} aria-pressed={isFav}>
           {isFav ? '★ Убрать из избранного' : '☆ В избранное'}
         </button>
