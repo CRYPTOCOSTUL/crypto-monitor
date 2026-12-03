@@ -1,0 +1,90 @@
+import { describe, it, expect } from 'vitest';
+import { assess } from '../src/risk/engine';
+import { buildInput } from '../src/risk/collect';
+import type { RiskInput } from '../src/types';
+
+function clean(over: Partial<RiskInput> = {}): RiskInput {
+  return {
+    isHoneypot: false, buyTax: 0, sellTax: 0, canBlockSells: false, hiddenMint: false, canMint: false,
+    liquidityUsd: 500_000, liquidityLocked: true, ownerRenounced: true, pairAgeHours: 24 * 100,
+    holders: 5000, top10Percent: 20, verified: true, tokenFound: true, sourcesOk: 3,
+    ...over,
+  };
+}
+const ids = (r: ReturnType<typeof assess>) => r.flags.map((f) => f.id);
+
+describe('assess', () => {
+  it('чистый токен получает низкий риск', () => {
+    const r = assess(clean());
+    expect(r.level).toBe('low');
+    expect(r.score).toBe(0);
+    expect(ids(r)).toContain('liquidity-locked');
+  });
+
+  it('honeypot даёт высокий риск и стоит первым', () => {
+    const r = assess(clean({ isHoneypot: true }));
+    expect(r.level).toBe('high');
+    expect(r.score).toBeGreaterThanOrEqual(90);
+    expect(r.flags[0].id).toBe('honeypot');
+  });
+
+  it('налог на продажу больше 30% — критично', () => {
+    const r = assess(clean({ sellTax: 45 }));
+    expect(r.level).toBe('high');
+    expect(ids(r)).toContain('sell-tax-critical');
+  });
+
+  it('налог 15% — серьёзно, не ниже среднего', () => {
+    const r = assess(clean({ buyTax: 5, sellTax: 15 }));
+    expect(ids(r)).toContain('high-tax');
+    expect(r.level).toBe('medium');
+  });
+
+  it('мало ликвидности и новая пара — средний риск и выше', () => {
+    const r = assess(clean({ liquidityUsd: 5000, pairAgeHours: 3, liquidityLocked: false, ownerRenounced: false }));
+    expect(ids(r)).toContain('low-liquidity');
+    expect(ids(r)).toContain('new-pair');
+    expect(r.level).toBe('high');
+  });
+
+  it('неполные данные не дают низкий риск', () => {
+    const r = assess(clean({ liquidityUsd: null }));
+    expect(r.level).toBe('medium');
+    expect(ids(r)).toContain('incomplete-data');
+  });
+
+  it('нет ответов от источников — unknown', () => {
+    const r = assess(clean({ sourcesOk: 0, tokenFound: false }));
+    expect(r.level).toBe('unknown');
+    expect(ids(r)).toContain('sources-down');
+  });
+
+  it('токен не найден — unknown', () => {
+    const r = assess(clean({ tokenFound: false }));
+    expect(r.level).toBe('unknown');
+    expect(ids(r)).toContain('not-found');
+  });
+});
+
+describe('buildInput', () => {
+  const goplus = { found: true, isHoneypot: false, sellTax: 0, buyTax: 0, ownerRenounced: true, holders: 900 };
+  const dex = { found: true, liquidityUsd: 80_000, pairAgeHours: 500 };
+
+  it('падение одного источника не ломает результат', () => {
+    const input = buildInput({ goplus, dex, honeypot: null });
+    expect(input.sourcesOk).toBe(2);
+    expect(input.tokenFound).toBe(true);
+    const r = assess(input);
+    expect(r.level).not.toBe('unknown');
+  });
+
+  it('honeypot из любого источника побеждает', () => {
+    const input = buildInput({ goplus, dex, honeypot: { found: true, isHoneypot: true } });
+    expect(input.isHoneypot).toBe(true);
+  });
+
+  it('налоги берутся из симуляции, если она есть', () => {
+    const input = buildInput({ goplus, dex, honeypot: { found: true, sellTax: 12 } });
+    expect(input.sellTax).toBe(12);
+  });
+});

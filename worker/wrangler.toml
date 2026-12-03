@@ -1,0 +1,9 @@
+name = "token-check"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+[vars]
+# Откуда браузеру разрешено обращаться к воркеру (через запятую, без слэша в конце)
+ALLOWED_ORIGINS = "https://cryptocostul.github.io,http://localhost:5173,http://localhost:4173"
+# Сколько запросов в минуту разрешено с одного IP
+RATE_LIMIT_PER_MIN = "30"

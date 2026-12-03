@@ -1,0 +1,23 @@
+{
+  "levels": { "lowMax": 30, "mediumMax": 60 },
+  "thresholds": {
+    "sellTaxCritical": 30,
+    "taxSerious": 10,
+    "liquidityMinUsd": 10000,
+    "newPairHours": 24,
+    "lowHolders": 100,
+    "top10Percent": 50,
+    "oldPairDays": 30
+  },
+  "weights": {
+    "serious": 25,
+    "newPair": 15,
+    "lowHolders": 10,
+    "top10": 15,
+    "unverified": 10,
+    "mintable": 10,
+    "positive": 5,
+    "maxPositiveBonus": 15,
+    "criticalFloor": 90
+  }
+}

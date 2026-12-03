@@ -1,0 +1,87 @@
+// ResultCard — результат проверки: светофор, вердикт, главные флаги, подробности.
+import { useState } from 'react';
+import { chainLabel } from '../lib/chains.js';
+import {
+  levelInfo, shortAddr, fmtUsd, fmtPercent, fmtAge, fmtBool, fmtCount, SOURCE_STATUS,
+} from '../lib/checkFormat.js';
+
+const MAIN_FLAGS = 5;
+
+export default function ResultCard({ data, isFav, onToggleFav }) {
+  const [copied, setCopied] = useState(false);
+  const info = levelInfo(data.level);
+  const d = data.details;
+  const main = data.flags.slice(0, MAIN_FLAGS);
+
+  async function share() {
+    const link = `${window.location.origin}${window.location.pathname}#/check/${data.chain}/${data.address}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      window.prompt('Скопируйте ссылку:', link);
+    }
+  }
+
+  return (
+    <section className={`result risk-${data.level}`}>
+      <div className="result-head">
+        <div className="light" aria-hidden="true">{info.emoji}</div>
+        <div>
+          <div className="verdict">{info.verdict}</div>
+          <div className="meta">
+            {info.label}
+            {data.level !== 'unknown' && <> · оценка {data.score} из 100</>}
+            {' · '}{chainLabel(data.chain)}
+          </div>
+        </div>
+      </div>
+
+      <div className="addr" title={data.address}>{shortAddr(data.address)}</div>
+
+      <ul className="flags">
+        {main.map((f) => (
+          <li key={f.id} className={`flag sev-${f.severity}`}>
+            <strong>{f.title}</strong>
+            <span>{f.explanation}</span>
+          </li>
+        ))}
+      </ul>
+
+      <details className="more">
+        <summary>Подробности</summary>
+        <dl>
+          <dt>Деньги в пуле</dt><dd>{fmtUsd(d.liquidityUsd)}</dd>
+          <dt>Налог на покупку</dt><dd>{fmtPercent(d.buyTax)}</dd>
+          <dt>Налог на продажу</dt><dd>{fmtPercent(d.sellTax)}</dd>
+          <dt>Возраст торговой пары</dt><dd>{fmtAge(d.pairAgeHours)}</dd>
+          <dt>Владельцев токена</dt><dd>{fmtCount(d.holders)}</dd>
+          <dt>Доля 10 крупнейших кошельков</dt><dd>{fmtPercent(d.top10Percent)}</dd>
+          <dt>Владелец отказался от прав</dt><dd>{fmtBool(d.ownerRenounced)}</dd>
+          <dt>Код контракта открыт</dt><dd>{fmtBool(d.verified)}</dd>
+          <dt>GoPlus</dt><dd>{SOURCE_STATUS[d.sources.goplus]}</dd>
+          <dt>DexScreener</dt><dd>{SOURCE_STATUS[d.sources.dexscreener]}</dd>
+          <dt>Honeypot.is</dt><dd>{SOURCE_STATUS[d.sources.honeypot]}</dd>
+        </dl>
+        {data.flags.length > MAIN_FLAGS && (
+          <ul className="flags rest">
+            {data.flags.slice(MAIN_FLAGS).map((f) => (
+              <li key={f.id} className={`flag sev-${f.severity}`}>
+                <strong>{f.title}</strong>
+                <span>{f.explanation}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+
+      <div className="actions">
+        <button onClick={share}>{copied ? 'Ссылка скопирована' : 'Поделиться'}</button>
+        <button onClick={onToggleFav} aria-pressed={isFav}>
+          {isFav ? '★ Убрать из избранного' : '☆ В избранное'}
+        </button>
+      </div>
+    </section>
+  );
+}
