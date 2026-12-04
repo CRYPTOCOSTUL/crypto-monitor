@@ -2,7 +2,7 @@
 import { runCheck } from '../check';
 import type { Env } from '../env';
 import type { Chain, CheckResponse } from '../types';
-import { AlertStore, tokenKey, type Sub } from './store';
+import { AlertStore, storeFor, tokenKey, type Sub } from './store';
 import { SNAP_VERSION, confirmLiquidityDrop, diffSnapshots, isCriticalChange, isReliable, toSnapshot, type Snapshot } from './diff';
 import { getBotName, sendMessage, type SendResult } from './telegram';
 import { alertMessage } from './text';
@@ -41,7 +41,7 @@ export interface CronDeps {
 
 export async function runAlerts(env: Env, deps: CronDeps = {}): Promise<{ checked: number; alerts: number }> {
   if (!env.ALERTS && !deps.store) return { checked: 0, alerts: 0 };
-  const store = deps.store ?? new AlertStore(env.ALERTS!);
+  const store = deps.store ?? storeFor(env);
   const check = deps.check ?? ((c, a) => runCheck(c, a, env));
   const send = deps.send ?? ((id, t) => sendMessage(env.TELEGRAM_BOT_TOKEN ?? '', id, t));
 
@@ -49,7 +49,9 @@ export async function runAlerts(env: Env, deps: CronDeps = {}): Promise<{ checke
   const tokens = new Map<string, { sub: Sub; chats: string[] }>();
   const nowMs = deps.now ?? Date.now();
   const pro = new Set(await store.listProChats(nowMs));
-  for (const chatId of await store.listChats()) {
+  const chats = await store.listChats();
+  await store.preloadRefCounts(chats);
+  for (const chatId of chats) {
     // Если подписка Pro закончилась, следим только за токенами в пределах обычного лимита
     const limit = await store.subLimit(chatId, nowMs);
     for (const s of (await store.getSubs(chatId)).slice(0, limit)) {

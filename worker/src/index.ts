@@ -11,13 +11,15 @@ import { cachedCheck } from './check';
 import { readHistory } from './history';
 import { handleUpdate } from './alerts/bot';
 import { runAlerts } from './alerts/cron';
-import { AlertStore } from './alerts/store';
+import { storeFor } from './alerts/store';
 import { pickScam, prevWeekStart, sortedTop, weekLabel, weekStart } from './alerts/top';
 import { DEFAULT_AMOUNT, MAX_AMOUNT, MIN_AMOUNT, parseAmount, simulate } from './alerts/whatif';
 import { endSession, portfolioFor, redeemLinkCode, sessionChat } from './alerts/link';
 import type { Env, Ctx } from './env';
 
 export type { Env };
+// Durable Object со счётчиками (привязка COUNTERS в wrangler.toml)
+export { Counters } from './counters';
 
 const detectCache = new TtlCache<DetectedChain[]>(5 * 60 * 1000, 500);
 const EVM_ADDR = /^0x[0-9a-fA-F]{40}$/;
@@ -55,7 +57,7 @@ const bearer = (req: Request) => (/^Bearer\s+(\S+)$/i.exec(req.headers.get('auth
 
 async function handlePortfolio(request: Request, url: URL, env: Env, cors: Record<string, string>): Promise<Response> {
   if (!env.ALERTS) return errorJson(503, 'alerts_not_configured', 'Оповещения не настроены.', cors);
-  const store = new AlertStore(env.ALERTS);
+  const store = storeFor(env);
 
   // POST /portfolio/link  {code} → {token}
   if (url.pathname === '/portfolio/link' && request.method === 'POST') {
@@ -145,7 +147,7 @@ export default {
       // Рейтинг недели: прошлая неделя, а если её нет — текущая
       if (url.pathname === '/top') {
         if (!env.ALERTS) return errorJson(503, 'alerts_not_configured', 'Рейтинг пока недоступен.', cors);
-        const store = new AlertStore(env.ALERTS);
+        const store = storeFor(env);
         const now = Date.now();
         let week = prevWeekStart(now), current = false;
         let map = await store.getTop(week);
@@ -159,7 +161,7 @@ export default {
         const rv = validateInput(url.searchParams.get('chain'), url.searchParams.get('address'));
         if (!rv.ok) return errorJson(400, 'bad_request', rv.message, cors);
         if (!env.ALERTS) return json({ count: 0 }, 200, cors);
-        return json({ count: await new AlertStore(env.ALERTS).reportCount(rv.chain, rv.address) }, 200, cors);
+        return json({ count: await storeFor(env).reportCount(rv.chain, rv.address) }, 200, cors);
       }
 
       // История риска токена за 30 дней

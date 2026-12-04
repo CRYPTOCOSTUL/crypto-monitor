@@ -1,8 +1,11 @@
 // store.ts — подписки и снимки проверок в Cloudflare KV.
 //   sub:<chatId>        → массив токенов, за которыми следит этот чат
 //   snap:<сеть>:<адрес> → результат прошлой проверки токена
-import { recordInto, type TopMap } from './top';
-import type { KvLike } from '../env';
+// Счётчики (рейтинг недели, жалобы, рефералы, дневной лимит жалоб) — в Durable Object COUNTERS,
+// см. counters/. Без привязки COUNTERS работает старая схема на KV.
+import type { TopMap } from './top';
+import { DoCounters, KvCounters, type CounterApi } from '../counters';
+import type { Env, KvLike } from '../env';
 import type { Chain } from '../types';
 import type { Snapshot } from './diff';
 import { DEFAULT_SETTINGS, normalizeSettings, type Settings } from './settings';
@@ -15,8 +18,18 @@ export const MAX_SUBS = 5;
 export const tokenKey = (chain: Chain, address: string) =>
   `${chain}:${chain === 'sol' ? address : address.toLowerCase()}`;
 
+// Хранилище для воркера: KV + счётчики в Durable Object, если он подключён
+export function storeFor(env: Env): AlertStore {
+  return new AlertStore(env.ALERTS!, env.COUNTERS ? new DoCounters(env.COUNTERS) : undefined);
+}
+
 export class AlertStore {
-  constructor(private kv: KvLike) {}
+  private counters: CounterApi;
+  private refCache = new Map<string, number>();
+
+  constructor(private kv: KvLike, counters?: CounterApi) {
+    this.counters = counters ?? new KvCounters(kv);
+  }
 
   async getSubs(chatId: string): Promise<Sub[]> {
     const raw = await this.kv.get(`sub:${chatId}`);
@@ -144,7 +157,17 @@ export class AlertStore {
   }
 
   // Рефералы: за каждого приглашённого друга лимит слежения растёт на 1 (не больше MAX_REF_BONUS)
-  async refCount(chatId: string): Promise<number> { return Number(await this.kv.get(`ref:n:${chatId}`)) || 0; }
+  async refCount(chatId: string): Promise<number> {
+    const cached = this.refCache.get(chatId);
+    if (cached !== undefined) return cached;
+    return (await this.counters.get([`ref:n:${chatId}`]))[`ref:n:${chatId}`] ?? 0;
+  }
+  // Для расписания: счётчики всех чатов одним запросом вместо запроса на каждый чат
+  async preloadRefCounts(chatIds: string[]): Promise<void> {
+    if (!chatIds.length) return;
+    const got = await this.counters.get(chatIds.map((id) => `ref:n:${id}`));
+    for (const id of chatIds) this.refCache.set(id, got[`ref:n:${id}`] ?? 0);
+  }
   async subLimit(chatId: string, now = Date.now()): Promise<number> {
     const free = MAX_SUBS + Math.min(await this.refCount(chatId), MAX_REF_BONUS);
     return (await this.isPro(chatId, now)) ? Math.max(PRO_SUBS, free) : free;
@@ -170,43 +193,30 @@ export class AlertStore {
     if (invitee === inviter) return 'self';
     if ((await this.kv.get(`ref:by:${invitee}`)) || (await this.kv.get(`known:${invitee}`))
         || (await this.kv.get(`sub:${invitee}`)) || (await this.kv.get(`cfg:${invitee}`))) return 'known';
-    await this.kv.put(`ref:by:${invitee}`, inviter);
-    await this.kv.put(`ref:n:${inviter}`, String((await this.refCount(inviter)) + 1));
+    // Занимаем приглашённого атомарно: двойное нажатие /start не засчитает его дважды
+    if (!(await this.counters.claim(`ref:by:${invitee}`, inviter))) return 'known';
+    this.refCache.set(inviter, await this.counters.incr(`ref:n:${inviter}`));
     return 'ok';
   }
 
   // Жалобы на скам: счётчик по токену, один человек — одна жалоба
-  async addReport(chain: Chain | 'any', address: string, chatId: string): Promise<{ result: 'added' | 'dup'; total: number }> {
-    const key = `rep:${tokenKey(chain as Chain, address)}`;
-    let rep: { n: number; u: string[] } = { n: 0, u: [] };
-    const raw = await this.kv.get(key);
-    if (raw) { try { const v = JSON.parse(raw); if (v && Array.isArray(v.u)) rep = { n: Number(v.n) || v.u.length, u: v.u }; } catch { /* пусто */ } }
-    if (rep.u.includes(chatId)) return { result: 'dup', total: rep.n };
-    rep.u = [...rep.u, chatId].slice(-200);
-    rep.n++;
-    await this.kv.put(key, JSON.stringify(rep));
-    return { result: 'added', total: rep.n };
+  addReport(chain: Chain | 'any', address: string, chatId: string): Promise<{ result: 'added' | 'dup'; total: number }> {
+    return this.counters.addReport(tokenKey(chain as Chain, address), chatId);
   }
-  async reportCount(chain: Chain, address: string): Promise<number> {
-    // жалобы на конкретную сеть + жалобы, где сеть не удалось определить (по адресу)
-    const read = async (c: string) => {
-      const raw = await this.kv.get(`rep:${tokenKey(c as Chain, address)}`);
-      if (!raw) return 0;
-      try { return Number(JSON.parse(raw).n) || 0; } catch { return 0; }
-    };
-    return (await read(chain)) + (await read('any'));
+  // жалобы на конкретную сеть + жалобы, где сеть не удалось определить (по адресу)
+  reportCount(chain: Chain, address: string): Promise<number> {
+    return this.counters.reportCount([tokenKey(chain, address), tokenKey('any' as Chain, address)]);
   }
 
-  // Рейтинг недели: одна запись на неделю (таблица токенов со счётчиками)
-  async getTop(week: string): Promise<TopMap> {
-    const raw = await this.kv.get(`top:${week}`);
-    if (!raw) return {};
-    try { const v = JSON.parse(raw); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
-  }
+  // Дневные и прочие счётчики с временем жизни (атомарное +1)
+  async countOf(key: string): Promise<number> { return (await this.counters.get([key]))[key] ?? 0; }
+  bump(key: string, ttlSec?: number): Promise<number> { return this.counters.incr(key, ttlSec); }
+
+  // Рейтинг недели: таблица токенов со счётчиками
+  getTop(week: string): Promise<TopMap> { return this.counters.top(week); }
   async recordCheck(week: string, r: import('../types').CheckResponse): Promise<void> {
-    const map = await this.getTop(week);
-    recordInto(map, r);
-    await this.kv.put(`top:${week}`, JSON.stringify(map), { expirationTtl: 28 * 86400 });
+    if (r.level === 'unknown') return;
+    await this.counters.recordCheck(week, tokenKey(r.chain, r.address), { c: r.chain, a: r.address, l: r.level, s: r.score });
   }
   async topPosted(week: string): Promise<boolean> { return (await this.kv.get(`topposted:${week}`)) !== null; }
   markTopPosted(week: string): Promise<void> { return this.kv.put(`topposted:${week}`, '1', { expirationTtl: 28 * 86400 }); }

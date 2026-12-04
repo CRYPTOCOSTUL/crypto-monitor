@@ -5,7 +5,7 @@ import { detectChains, type DetectedChain } from '../sources/dexscreener';
 import { RateLimiter } from '../ratelimit';
 import type { Env } from '../env';
 import type { Chain, CheckResponse } from '../types';
-import { AlertStore, MAX_REF_BONUS, MAX_SUBS, PRO_SUBS } from './store';
+import { AlertStore, MAX_REF_BONUS, MAX_SUBS, PRO_SUBS, storeFor } from './store';
 import { MAX_ALERTS_PER_DAY, MAX_PRO_ALERTS_PER_DAY } from './newTokens';
 import { isReliable, toSnapshot } from './diff';
 import { createLinkCode, prettyCode } from './link';
@@ -226,7 +226,7 @@ async function reportCommand(chatId: string, arg: string, d: BotDeps): Promise<v
 async function fileReport(chatId: string, found: { kind: 'evm' | 'sol'; address: string }, known: Chain | undefined, comment: string, d: BotDeps): Promise<void> {
   const day = new Date((d.now ?? Date.now)()).toISOString().slice(0, 10);
   const capKey = `repcnt:${chatId}:${day}`;
-  const used = Number(await d.store.getTemp(capKey)) || 0;
+  const used = await d.store.countOf(capKey);
   if (used >= 5) { await d.send(chatId, 'На сегодня достаточно: можно отправить до 5 жалоб в сутки.'); return; }
   if (found.kind === 'evm' && isSpecialEvm(found.address)) { await d.send(chatId, 'Это служебный адрес, а не токен. Пришлите адрес скам-токена.'); return; }
   // Сеть определить не всегда удаётся (скам часто удаляют с бирж): тогда жалоба привязывается к адресу
@@ -235,7 +235,7 @@ async function fileReport(chatId: string, found: { kind: 'evm' | 'sol'; address:
   const where = t ? chainName(t.chain) : 'сеть не определена';
   const r = await d.store.addReport(chain, found.address, chatId);
   if (r.result === 'dup') { await d.send(chatId, `Вы уже жаловались на этот токен. Всего жалоб: ${r.total}.`); return; }
-  await d.store.setTemp(capKey, String(used + 1), 86400);
+  await d.store.bump(capKey, 86400);
   await d.send(chatId, `🚩 Спасибо, жалоба принята. Всего жалоб на ${shortAddr(found.address)} (${where}): ${r.total}. Пользователи увидят это в проверке токена.`);
   if (d.adminChat) await d.send(d.adminChat, `🚩 Жалоба на скам: ${chain}:${found.address}\nВсего жалоб: ${r.total}${comment ? `\nКомментарий: ${comment}` : ''}`);
 }
@@ -460,7 +460,7 @@ export async function handleUpdate(update: unknown, env: Env, overrides: Partial
   const u = update as any;
   const token = env.TELEGRAM_BOT_TOKEN ?? '';
   const deps: BotDeps = {
-    store: overrides.store ?? new AlertStore(env.ALERTS!),
+    store: overrides.store ?? storeFor(env),
     send: overrides.send ?? ((id, t, mk, o) => sendMessage(token, id, t, mk, o)),
     check: overrides.check ?? (async (c, a) => (await cachedCheck(c, a, env)).result),
     detect: overrides.detect ?? (async (a) => {
@@ -483,7 +483,7 @@ export async function handleUpdate(update: unknown, env: Env, overrides: Partial
     payLink: overrides.payLink ?? (() => createSubscriptionLink(token, Number(env.PRO_STARS) > 0 ? Math.floor(Number(env.PRO_STARS)) : DEFAULT_PRO_STARS, 'Token Check Pro', 'Слежение за 25 токенами, личный скам-радар без жёсткого лимита, приоритет проверок. 30 дней, продлевается автоматически.')),
     answerInline: overrides.answerInline ?? ((id, res) => answerInlineQuery(token, id, res)),
     precheckout: overrides.precheckout ?? ((id, ok, err) => answerPreCheckout(token, id, ok, err)),
-    record: overrides.record ?? ((r) => new AlertStore(env.ALERTS!).recordCheck(weekStart(Date.now()), r)),
+    record: overrides.record ?? ((r) => storeFor(env).recordCheck(weekStart(Date.now()), r)),
     isAdmin: overrides.isAdmin ?? ((chat, uid) => isChatAdmin(token, chat, uid)),
   };
 

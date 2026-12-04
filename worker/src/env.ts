@@ -24,4 +24,5 @@ export interface Env {
   PRO_STARS?: string;               // цена Pro в Stars за 30 дней (по умолчанию 150; для теста поставьте 1)
   SITE_URL?: string;                // адрес сайта для ссылок в уведомлениях
   ALERTS?: KvLike;                  // хранилище подписок (KV)
+  COUNTERS?: import('./counters').DoNamespaceLike; // Durable Object со счётчиками (рейтинг, жалобы, рефералы)
 }

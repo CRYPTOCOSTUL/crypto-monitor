@@ -27,7 +27,7 @@ export function weekLabel(start: string): string {
 }
 
 // Добавляет одну проверку в таблицу недели (меняет map на месте)
-export function recordInto(map: TopMap, r: CheckResponse): void {
+export function recordInto(map: TopMap, r: Pick<CheckResponse, 'chain' | 'address' | 'level' | 'score'>): void {
   if (r.level === 'unknown') return;
   const k = key(r.chain, r.address);
   const e = map[k];
