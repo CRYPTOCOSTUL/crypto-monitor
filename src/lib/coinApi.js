@@ -59,7 +59,7 @@ async function getJSON(url) {
   const timer = setTimeout(() => ctl.abort(), 12000);
   try {
     const r = await fetch(url, { signal: ctl.signal });
-    if (!r.ok) throw new Error(r.status === 429 ? 'лимит запросов' : 'HTTP ' + r.status);
+    if (!r.ok) throw Object.assign(new Error(r.status === 429 ? 'лимит запросов' : 'HTTP ' + r.status), { status: r.status });
     return await r.json();
   } catch (e) {
     if (e.name === 'AbortError') throw new Error('таймаут 12 с');
@@ -282,4 +282,42 @@ export function fetchPriceSeries(id, symbol, cur, days) {
       throw lastErr || new Error('нет пары');
     }],
   ]));
+}
+
+// ---------- монета по адресу контракта (для кнопки «Информация» на странице проверки) ----------
+
+const invert = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [v, k]));
+const GECKO_PLATFORM = invert(PLATFORM_CHAINS);
+const PAPRIKA_PLATFORM = invert(PAPRIKA_PLATFORM_CHAINS);
+
+// → { id, symbol } или null, если монеты нет ни в одном источнике.
+// Если источники не ответили (лимит, сеть), бросает ошибку: это не то же самое, что «не найдено».
+export function findCoinByContract(chain, address) {
+  const addr = chain === 'sol' ? address : String(address).toLowerCase();
+  return cached(`c:${chain}:${addr}`, async () => {
+    const errs = [];
+    let notFound = 0;
+    const tries = [];
+    if (GECKO_PLATFORM[chain]) tries.push(['CoinGecko', async () => {
+      const d = await getJSON(`https://api.coingecko.com/api/v3/coins/${GECKO_PLATFORM[chain]}/contract/${encodeURIComponent(addr)}`);
+      return d && d.id ? { id: d.id, symbol: String(d.symbol || '').toUpperCase() } : null;
+    }]);
+    if (PAPRIKA_PLATFORM[chain]) tries.push(['CoinPaprika', async () => {
+      // CoinPaprika перенаправляет на тикер монеты: /v1/tickers/<id>
+      const d = await getJSON(`https://api.coinpaprika.com/v1/contracts/${PAPRIKA_PLATFORM[chain]}/${encodeURIComponent(addr)}`);
+      return d && d.id ? { id: d.id, symbol: String(d.symbol || '').toUpperCase() } : null;
+    }]);
+    for (const [name, fn] of tries) {
+      try {
+        const r = await fn();
+        if (r) return r;
+        notFound++;
+      } catch (e) {
+        if (e && e.status === 404) notFound++;
+        else errs.push(`${name}: ${e?.message || e}`);
+      }
+    }
+    if (notFound || !tries.length) return null;
+    throw new Error(errs.join('; '));
+  });
 }

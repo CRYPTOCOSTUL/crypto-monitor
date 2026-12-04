@@ -35,7 +35,7 @@ function FlagItem({ flag: f }) {
   );
 }
 
-export default function ResultCard({ data, isFav, onToggleFav }) {
+export default function ResultCard({ data, isFav, onToggleFav, extraActions = null }) {
   const [copied, setCopied] = useState(false);
   const info = levelInfo(data.level);
   const d = data.details;
@@ -124,6 +124,7 @@ export default function ResultCard({ data, isFav, onToggleFav }) {
         <a className="btn" href={botLink(data.chain, data.address)} target="_blank" rel="noopener noreferrer">
           🔔 Следить в Telegram
         </a>
+        {extraActions}
       </div>
       <RiskHistory chain={data.chain} address={data.address} />
       <ReportBox chain={data.chain} address={data.address} />

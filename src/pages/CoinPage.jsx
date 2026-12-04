@@ -13,9 +13,14 @@ import { shortAddr } from '../lib/checkFormat.js';
 import { useLoad } from '../hooks/useLoad.js';
 import PriceChart from '../components/PriceChart.jsx';
 import CoinAnalysis from '../components/CoinAnalysis.jsx';
+import TokenCheckResult from '../components/TokenCheckResult.jsx';
+import WhatIfCalc from '../components/WhatIfCalc.jsx';
+import { useCheckLists } from '../hooks/useCheckLists.js';
 
 export default function CoinPage() {
   const { id } = useParams();
+  // Открываем монету с начала страницы, даже если пришли из середины другой (например, с проверки)
+  useEffect(() => { window.scrollTo?.(0, 0); }, [id]);
   return <CoinView key={id} id={id} />;
 }
 
@@ -40,6 +45,8 @@ function CoinView({ id }) {
   const [cur, setCur] = useState(loadCur);
   const [days, setDays] = useState(7);
   const [favs, setFavs] = useState(loadFavs);
+  const [openCheck, setOpenCheck] = useState(null); // сеть токена, проверка которого раскрыта
+  const lists = useCheckLists();
   const [addMode, setAddMode] = useState(false);
   const [showAuto, setShowAuto] = useState(true);
   const [levelText, setLevelText] = useState('');
@@ -101,7 +108,8 @@ function CoinView({ id }) {
   const removeLevel = (lid) => updateLevels(levels.filter((l) => l.id !== lid));
 
   const lastPrice = series.data ? series.data.points[series.data.points.length - 1][1] : null;
-  const checkable = (d?.platforms || []).filter((p) => p.chain);
+  // Токены монеты в сетях, которые умеет проверять воркер (по одному адресу на сеть)
+  const checkable = (d?.platforms || []).filter((p, i, all) => p.chain && all.findIndex((x) => x.chain === p.chain) === i);
 
   return (
     <article className="coin-page">
@@ -256,17 +264,40 @@ function CoinView({ id }) {
           </ul>
           {checkable.length > 0 && (
             <>
-              <h3>Контракты токена</h3>
+              <h3>Токены монеты</h3>
+              <p className="mute small">Адреса контрактов в разных сетях. Проверка покажет риск прямо здесь.</p>
               <ul className="contracts">
-                {checkable.map((p) => (
-                  <li key={p.platform}>
-                    <span>{chainLabel(p.chain)}</span> <span className="mono">{shortAddr(p.address)}</span>{' '}
-                    <Link to={`/check/${p.chain}/${p.address}`}>Проверить риск</Link>
-                  </li>
-                ))}
+                {checkable.map((p) => {
+                  const open = openCheck === p.chain;
+                  return (
+                    <li key={p.chain} className={open ? 'open' : undefined}>
+                      <div className="contract-row">
+                        <span className="contract-chain">{chainLabel(p.chain)}</span>
+                        <span className="mono" title={p.address}>{shortAddr(p.address)}</span>
+                        <button
+                          className={open ? '' : 'primary'}
+                          aria-expanded={open}
+                          onClick={() => setOpenCheck(open ? null : p.chain)}
+                        >
+                          {open ? 'Скрыть' : 'Проверить'}
+                        </button>
+                        <Link to={`/check/${p.chain}/${p.address}`} className="small">Открыть отдельно</Link>
+                      </div>
+                      {open && <TokenCheckResult chain={p.chain} address={p.address} lists={lists} />}
+                    </li>
+                  );
+                })}
               </ul>
             </>
           )}
+        </section>
+      )}
+
+      {checkable.length > 0 && (
+        <section className="coin-section" aria-label="Что если вложить">
+          <h2>Что если вложить</h2>
+          <p className="mute small">Сколько вы реально получите и вернёте, если купить {sym} на DEX: с налогами токена и сдвигом цены в пуле.</p>
+          <WhatIfCalc key={id} tokens={checkable.map((p) => ({ chain: p.chain, address: p.address }))} />
         </section>
       )}
       {details.status === 'error' && !d && (
