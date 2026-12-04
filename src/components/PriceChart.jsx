@@ -2,7 +2,9 @@
 // Наведение — перекрестие и подсказка с ценой и временем, легенда показывает значения индикаторов в этой точке.
 // Режимы (mode): 'level' — клик ставит уровень; 'fib' — два клика строят сетку Фибоначчи;
 // 'ruler' — линейка: зажать и протянуть. Готовый уровень пользователя можно перетащить мышью или пальцем.
-// Индикаторы (ind) считает computeIndicators: средние и Боллинджер рисуются на цене, RSI и MACD — панелями ниже.
+// Индикаторы (ind) считает computeIndicators: средние, Боллинджер и ZigZag рисуются на цене, RSI и MACD — панелями ниже.
+// ohlc (необязательно) — свечи { o, h, l, c, v } в том же порядке, что points: тогда рисуем японские свечи и объём.
+// marks — отметки сделок и точки разворота: горизонтальные линии с подписью, без перетаскивания.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { rsiZone } from '../lib/indicators.js';
 
@@ -79,7 +81,7 @@ function pathOf(values, points, x, y) {
 const pctSigned = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(2)}%`;
 const fibPct = (r) => `${(r * 100).toFixed(1).replace('.', ',').replace(',0', '')}%`;
 
-export default function PriceChart({ points, days, fmt, levels = [], marks = [], autoLevels = null, ind = null, mode = null, onAdd, onMove, onFib, onCancel }) {
+export default function PriceChart({ points, days, fmt, levels = [], marks = [], ohlc = null, autoLevels = null, ind = null, mode = null, onAdd, onMove, onFib, onCancel }) {
   const wrapRef = useRef(null);
   const svgRef = useRef(null);
   const [width, setWidth] = useState(640);
@@ -128,6 +130,7 @@ export default function PriceChart({ points, days, fmt, levels = [], marks = [],
     const t0 = points[0][0], t1 = points[points.length - 1][0];
     let lo = Infinity, hi = -Infinity;
     for (const [, p] of points) { if (p < lo) lo = p; if (p > hi) hi = p; }
+    if (ohlc) for (const k of ohlc) { if (k.l > 0 && k.l < lo) lo = k.l; if (k.h > hi) hi = k.h; }
     const span0 = hi - lo || hi * 0.01 || 1;
     const near = (p) => isNum(p) && p >= lo - span0 * 0.6 && p <= hi + span0 * 0.6;
     // Уровни, средние и полосы рядом с графиком расширяют шкалу; далёкие уровни показываем стрелкой у края
@@ -145,7 +148,7 @@ export default function PriceChart({ points, days, fmt, levels = [], marks = [],
     const area = `${line}L${x(t1).toFixed(1)},${PAD.t + MAIN_H}L${x(t0).toFixed(1)},${PAD.t + MAIN_H}Z`;
     const xTicks = Array.from({ length: 5 }, (_, i) => t0 + ((t1 - t0) * (i + 0.5)) / 5);
     return { t0, t1, yLo, yHi, x, y, price, tAt, line, area, yTicks: niceTicks(yLo, yHi, 5), xTicks };
-  }, [points, levels, marks, ind, plotW]);
+  }, [points, levels, marks, ohlc, ind, plotW]);
 
   // Полоса Боллинджера — заливка между верхней и нижней линией
   const bbArea = useMemo(() => {
@@ -242,6 +245,7 @@ export default function PriceChart({ points, days, fmt, levels = [], marks = [],
   for (const m of ind?.ma || []) legend.push({ key: m.key, cls: `c${m.color}`, text: m.empty ? `${m.label}: мало точек` : `${m.label} ${axisNum(m.values[idx])}`, dim: m.empty });
   if (ind?.bb) legend.push({ key: 'bb', cls: 'bb', text: ind.bb.empty ? `${ind.bb.label}: мало точек` : `${ind.bb.label} ${axisNum(ind.bb.upper[idx])} / ${axisNum(ind.bb.lower[idx])}`, dim: ind.bb.empty });
   if (ind?.fib) legend.push({ key: 'fib', cls: 'fib', text: `Фибоначчи ${ind.fib.auto ? 'по периоду' : 'по точкам'}` });
+  if (ind?.zigzag) legend.push({ key: 'zz', cls: 'zz', text: ind.zigzag.length > 1 ? `ZigZag ${String(ind.zigzagDev).replace('.', ',')}%` : `ZigZag ${String(ind.zigzagDev).replace('.', ',')}%: разворотов нет`, dim: ind.zigzag.length < 2 });
 
   // ---------- линейка ----------
   let rulerBox = null;
@@ -305,8 +309,48 @@ export default function PriceChart({ points, days, fmt, levels = [], marks = [],
             </g>
           )}
 
-          <path d={geo.area} fill="url(#pc-fill)" />
-          <path d={geo.line} className={`pc-line ${tone}`} />
+          {ohlc ? (() => {
+            // объём — бледные столбики внизу области цены, свечи поверх
+            const vmax = Math.max(...ohlc.map((k) => k.v || 0)) || 1;
+            const cw = Math.max(1, Math.min(14, (plotW / ohlc.length) * 0.7));
+            return (
+              <g className="pc-candles">
+                {ohlc.map((k, i) => {
+                  const x = geo.x(points[i][0]);
+                  const vh = ((k.v || 0) / vmax) * MAIN_H * 0.18;
+                  return vh > 0.5 ? <rect key={`v${i}`} className={`pc-vol ${k.c >= k.o ? 'up' : 'down'}`} x={x - cw / 2} y={PAD.t + MAIN_H - vh} width={cw} height={vh} /> : null;
+                })}
+                {ohlc.map((k, i) => {
+                  const x = geo.x(points[i][0]);
+                  const up = k.c >= k.o;
+                  const y1 = geo.y(Math.max(k.o, k.c)), y2 = geo.y(Math.min(k.o, k.c));
+                  return (
+                    <g key={i} className={up ? 'up' : 'down'}>
+                      <line x1={x} x2={x} y1={geo.y(k.h)} y2={geo.y(k.l)} />
+                      <rect x={x - cw / 2} y={y1} width={cw} height={Math.max(1, y2 - y1)} />
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })() : (
+            <>
+              <path d={geo.area} fill="url(#pc-fill)" />
+              <path d={geo.line} className={`pc-line ${tone}`} />
+            </>
+          )}
+
+          {/* ZigZag: ломаная по разворотам, у каждой вершины — размер движения */}
+          {ind?.zigzag && ind.zigzag.length > 1 && (
+            <g className="pc-zz">
+              <path d={ind.zigzag.map((z, i) => `${i ? 'L' : 'M'}${geo.x(z.t).toFixed(1)},${geo.y(z.p).toFixed(1)}`).join('')} className={ind.zigzag[ind.zigzag.length - 1].confirmed ? '' : 'open'} />
+              {ind.zigzag.slice(1).map((z, i) => (
+                <text key={z.t} className={z.kind} x={geo.x(z.t)} y={geo.y(z.p) + (z.kind === 'hi' ? -6 : 13)} textAnchor="middle">
+                  {pctSigned(z.p / ind.zigzag[i].p - 1)}
+                </text>
+              ))}
+            </g>
+          )}
 
           {/* скользящие средние */}
           {(ind?.ma || []).map((m) => <path key={m.key} className={`pc-ma c${m.color}`} d={pathOf(m.values, points, geo.x, geo.y)} />)}
@@ -507,6 +551,9 @@ export default function PriceChart({ points, days, fmt, levels = [], marks = [],
         {showCross && (
           <div className="pc-tip" style={{ left: Math.min(Math.max(tip.cx - 80, 4), width - PAD.r - 164) }}>
             <b>{fmt(tip.p)}</b> <span className={tip.ch >= 0 ? 'up' : 'down'}>{pctSigned(tip.ch)}</span>
+            {ohlc && ohlc[hi] && (
+              <span className="pc-tip-t">О {axisNum(ohlc[hi].o)} · М {axisNum(ohlc[hi].h)} · Н {axisNum(ohlc[hi].l)} · З {axisNum(ohlc[hi].c)}</span>
+            )}
             <span className="pc-tip-t">{fullTime(tip.t, days)}</span>
           </div>
         )}

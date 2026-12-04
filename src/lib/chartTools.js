@@ -16,6 +16,8 @@ export const DEFAULT_TOOLS = {
   fib: { on: false, mode: 'auto' }, // auto — по максимуму и минимуму периода, manual — по двум точкам
   sr: { on: true },                 // поддержка и сопротивление из разбора за 7 дней
   extremes: { on: false },          // максимум и минимум периода
+  zigzag: { on: false, dev: 2 },    // развороты от 2%: на часовом графике отсекает шум, на годовом лучше 10%
+  pivots: { on: false },            // точки разворота прошлого дня (только в торговом терминале)
 };
 
 // Допустимые значения параметров: [мин, макс, шаг]
@@ -27,6 +29,7 @@ export const LIMITS = {
   fast: [2, 100, 1],
   slow: [3, 300, 1],
   signal: [2, 100, 1],
+  dev: [0.1, 30, 0.1],
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -66,6 +69,8 @@ export function normalizeTools(raw) {
   t.fib = { on: on(raw.fib?.on, t.fib.on), mode: raw.fib?.mode === 'manual' ? 'manual' : 'auto' };
   t.sr = { on: on(raw.sr?.on, t.sr.on) };
   t.extremes = { on: on(raw.extremes?.on, t.extremes.on) };
+  t.zigzag = { on: on(raw.zigzag?.on, t.zigzag.on), dev: clampParam('dev', raw.zigzag?.dev, t.zigzag.dev) };
+  t.pivots = { on: on(raw.pivots?.on, t.pivots.on) };
   return t;
 }
 
@@ -78,7 +83,7 @@ export function saveTools(tools) {
 
 // Сколько инструментов включено (для значка на кнопке). Поддержка/сопротивление включены по умолчанию — не считаем.
 export function activeCount(t) {
-  return [t.ma.on && t.ma.lines.some((l) => l.on), t.bb.on, t.rsi.on, t.macd.on, t.fib.on, t.extremes.on].filter(Boolean).length;
+  return [t.ma.on && t.ma.lines.some((l) => l.on), t.bb.on, t.rsi.on, t.macd.on, t.fib.on, t.extremes.on, t.zigzag?.on, t.pivots?.on].filter(Boolean).length;
 }
 
 // ---------- ручная сетка Фибоначчи: { t1, p1, t2, p2 } ----------

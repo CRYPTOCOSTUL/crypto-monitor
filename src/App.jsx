@@ -12,6 +12,7 @@ import ProPage from './pages/ProPage.jsx';
 import CoinPage from './pages/CoinPage.jsx';
 import AccountPage from './pages/AccountPage.jsx';
 import TradePage from './pages/TradePage.jsx';
+import LeadersPage from './pages/LeadersPage.jsx';
 
 // HashRouter: адреса вида #/check/bsc/0x… работают на GitHub Pages без настройки сервера.
 export default function App() {
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="/account" element={<AccountPage />} />
           <Route path="/trade" element={<TradePage />} />
           <Route path="/trade/:sym" element={<TradePage />} />
+          <Route path="/leaders" element={<LeadersPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

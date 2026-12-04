@@ -1,7 +1,7 @@
 // livePrices.js — котировки и свечи для демо-торговли. Цены к доллару (пары к USDT на Binance, к USD на Kraken).
 // Экспорт:
 //   fetchTickers(syms) → Promise<{ src, prices: { BTC: { price, open } } }>  — цена сейчас и цена 24 ч назад
-//   fetchCandles(sym, tf) → Promise<{ src, points: [t, price][], step }>
+//   fetchCandles(sym, tf) → Promise<{ src, points: [t, price][], ohlc: { t, o, h, l, c, v }[], step }>
 //   TIMEFRAMES — периоды графика платформы
 
 export const TIMEFRAMES = [
@@ -9,6 +9,7 @@ export const TIMEFRAMES = [
   { key: '6h', label: '6 ч', binance: ['5m', 72], kraken: 5, days: 1 },
   { key: '24h', label: '24 ч', binance: ['15m', 96], kraken: 15, days: 1 },
   { key: '7d', label: '7 д', binance: ['1h', 168], kraken: 60, days: 7 },
+  { key: '30d', label: '30 д', binance: ['4h', 180], kraken: 240, days: 30 },
 ];
 
 const KRAKEN_SYM = { BTC: 'XBT', DOGE: 'XDG' };
@@ -75,19 +76,31 @@ export async function fetchCandles(sym, tf, { signal } = {}) {
   try {
     const [interval, limit] = t.binance;
     const rows = await getJSON(`https://api.binance.com/api/v3/klines?symbol=${sym}USDT&interval=${interval}&limit=${limit}`, signal);
-    const points = rows.map((k) => [Number(k[0]), Number(k[4])]).filter((p) => p[1] > 0);
-    if (points.length < 2) throw new Error('пустой ответ');
-    return { src: 'Binance', points, step: points[1][0] - points[0][0] };
+    // объём в долларах (quote volume)
+    return { src: 'Binance', ...series(rows.map((k) => ({ t: Number(k[0]), o: Number(k[1]), h: Number(k[2]), l: Number(k[3]), c: Number(k[4]), v: Number(k[7]) }))) };
   } catch (e) {
     if (signal?.aborted) throw e;
     const d = await getJSON(`https://api.kraken.com/0/public/OHLC?pair=${KRAKEN_SYM[sym] || sym}USD&interval=${t.kraken}`, signal);
     if (Array.isArray(d?.error) && d.error.length) throw new Error(String(d.error[0]));
     const key = Object.keys(d?.result || {}).find((k) => k !== 'last');
     const rows = (key ? d.result[key] : []).slice(-t.binance[1]);
-    const points = rows.map((k) => [Number(k[0]) * 1000, Number(k[4])]).filter((p) => p[1] > 0);
-    if (points.length < 2) throw new Error('нет графика');
-    return { src: 'Kraken', points, step: points[1][0] - points[0][0] };
+    return { src: 'Kraken', ...series(rows.map((k) => ({ t: Number(k[0]) * 1000, o: Number(k[1]), h: Number(k[2]), l: Number(k[3]), c: Number(k[4]), v: Number(k[6]) * Number(k[5]) }))) };
   }
+}
+
+function series(candles) {
+  const ohlc = candles.filter((k) => k.c > 0 && k.l > 0 && k.h > 0);
+  if (ohlc.length < 2) throw new Error('пустой ответ');
+  return { ohlc, points: ohlc.map((k) => [k.t, k.c]), step: ohlc[1].t - ohlc[0].t };
+}
+
+// Свечи с живой ценой: последняя свеча растёт вместе с котировкой, новая минута — новая свеча
+export function withLiveOhlc(ohlc, step, price, now = Date.now()) {
+  if (!ohlc?.length || !(price > 0)) return ohlc;
+  const k = ohlc[ohlc.length - 1];
+  if (now - k.t < step) return [...ohlc.slice(0, -1), { ...k, c: price, h: Math.max(k.h, price), l: Math.min(k.l, price) }];
+  const t = k.t + Math.floor((now - k.t) / step) * step;
+  return [...ohlc.slice(1), { t, o: k.c, h: Math.max(k.c, price), l: Math.min(k.c, price), c: price, v: 0 }];
 }
 
 // Свечи + живая цена: последняя точка графика двигается вместе с котировкой

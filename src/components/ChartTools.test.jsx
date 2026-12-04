@@ -83,7 +83,7 @@ describe('Фибоначчи', () => {
 
 describe('computeIndicators', () => {
   it('считает только включённое', () => {
-    expect(computeIndicators(series((i) => i + 1), tools())).toEqual({ ma: [], bb: null, rsi: null, macd: null, fib: null, extremes: null });
+    expect(computeIndicators(series((i) => i + 1), tools())).toEqual({ ma: [], bb: null, rsi: null, macd: null, fib: null, extremes: null, zigzag: null });
   });
   it('линии MA: подписи, цвет по месту в настройках, «мало точек»', () => {
     const t = tools({ ma: { on: true, lines: [{ on: true, type: 'ema', period: 20 }, { on: false, type: 'sma', period: 50 }, { on: true, type: 'sma', period: 200 }] } });

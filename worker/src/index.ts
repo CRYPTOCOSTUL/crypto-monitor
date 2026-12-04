@@ -1,4 +1,4 @@
-// index.ts — Cloudflare Worker: GET /check и GET /health.
+// index.ts — Cloudflare Worker: проверка токенов, оповещения, демо-торговля (/demo) и новости (/news).
 import { cachedSiteRisk, cachedWalletRisk } from './threatCheck';
 import { hostOf } from './sources/threats';
 import { refreshBlocklists } from './sources/blocklist';
@@ -15,16 +15,21 @@ import { storeFor } from './alerts/store';
 import { pickScam, prevWeekStart, sortedTop, weekLabel, weekStart } from './alerts/top';
 import { DEFAULT_AMOUNT, MAX_AMOUNT, MIN_AMOUNT, parseAmount, simulate } from './alerts/whatif';
 import { endSession, portfolioFor, redeemLinkCode, sessionChat } from './alerts/link';
+import { handleDemo } from './demo/api';
+import { fetchNews } from './news';
 import type { Env, Ctx } from './env';
 
 export type { Env };
 // Durable Object со счётчиками (привязка COUNTERS в wrangler.toml)
 export { Counters } from './counters';
+// Durable Object с демо-счетами (привязка DEMO)
+export { DemoHub } from './demo/hub';
 
 const detectCache = new TtlCache<DetectedChain[]>(5 * 60 * 1000, 500);
 const EVM_ADDR = /^0x[0-9a-fA-F]{40}$/;
 let limiter: RateLimiter | null = null;
 const linkLimiter = new RateLimiter(8); // попыток ввода кода в минуту с одного адреса
+const demoLimiter = new RateLimiter(120); // запросов демо-торговли в минуту с одного адреса
 let limiterSize = 0;
 
 function json(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
@@ -128,7 +133,31 @@ export default {
       }
     }
 
+    // Демо-торговля: счета, сделки и рейтинг трейдеров
+    if (url.pathname === '/demo' || url.pathname.startsWith('/demo/')) {
+      if (!env.DEMO) return errorJson(503, 'demo_not_configured', 'Демо-торговля пока недоступна.', cors);
+      const rl = demoLimiter.check(request.headers.get('cf-connecting-ip') ?? 'unknown');
+      if (!rl.ok) return errorJson(429, 'rate_limited', 'Слишком много запросов. Подождите немного.', { ...cors, 'retry-after': String(rl.retryAfterSec) });
+      try {
+        const r = await handleDemo(request, url.pathname, env.DEMO, bearer(request));
+        return json(r.body, r.status, cors);
+      } catch (e) {
+        console.warn(`[demo] ${e instanceof Error ? e.message : String(e)}`);
+        return errorJson(502, 'demo_failed', 'Сервис демо-торговли временно недоступен. Попробуйте ещё раз.', cors);
+      }
+    }
+
     if (request.method !== 'GET') return errorJson(405, 'method_not_allowed', 'Поддерживаются только GET-запросы.', cors);
+
+    // Новости криптовалют (Investing.com)
+    if (url.pathname === '/news') {
+      try {
+        return json({ src: 'Investing.com', items: await fetchNews() }, 200, { ...cors, 'cache-control': 'public, max-age=300' });
+      } catch (e) {
+        console.warn(`[news] ${e instanceof Error ? e.message : String(e)}`);
+        return errorJson(502, 'news_failed', 'Не удалось загрузить новости. Попробуйте позже.', cors);
+      }
+    }
 
     try {
       if (url.pathname === '/health') return json({ ok: true }, 200, cors);

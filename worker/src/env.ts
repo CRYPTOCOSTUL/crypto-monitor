@@ -25,4 +25,5 @@ export interface Env {
   SITE_URL?: string;                // адрес сайта для ссылок в уведомлениях
   ALERTS?: KvLike;                  // хранилище подписок (KV)
   COUNTERS?: import('./counters').DoNamespaceLike; // Durable Object со счётчиками (рейтинг, жалобы, рефералы)
+  DEMO?: import('./counters').DoNamespaceLike;     // Durable Object с демо-счетами
 }

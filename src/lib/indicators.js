@@ -128,11 +128,51 @@ export function rsiZone(v, upper, lower) {
   return 'нейтрально';
 }
 
+// ZigZag: соединяет развороты, после которых цена прошла не меньше dev процентов. Мелкие колебания пропускает.
+// → [{ i, t, p, kind: 'hi'|'lo', confirmed }]. Последняя вершина не подтверждена: цена ещё может её обновить.
+export function zigzag(points, dev) {
+  const d = dev / 100;
+  if (!points || points.length < 3 || !(d > 0)) return [];
+  const out = [];
+  let trend = 0;
+  let hi = { i: 0, p: points[0][1] }, lo = { i: 0, p: points[0][1] }, cand = null;
+  const at = (x, kind, confirmed) => ({ i: x.i, t: points[x.i][0], p: x.p, kind, confirmed });
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i][1];
+    if (trend === 0) {
+      if (p > hi.p) hi = { i, p };
+      if (p < lo.p) lo = { i, p };
+      if (p >= lo.p * (1 + d) && lo.i < i) { out.push(at(lo, 'lo', true)); trend = 1; cand = { i, p }; }
+      else if (p <= hi.p * (1 - d) && hi.i < i) { out.push(at(hi, 'hi', true)); trend = -1; cand = { i, p }; }
+    } else if (trend === 1) {
+      if (p > cand.p) cand = { i, p };
+      else if (p <= cand.p * (1 - d)) { out.push(at(cand, 'hi', true)); trend = -1; cand = { i, p }; }
+    } else {
+      if (p < cand.p) cand = { i, p };
+      else if (p >= cand.p * (1 + d)) { out.push(at(cand, 'lo', true)); trend = 1; cand = { i, p }; }
+    }
+  }
+  if (cand) out.push(at(cand, trend === 1 ? 'hi' : 'lo', false));
+  return out;
+}
+
+// Классические точки разворота по прошлому дню (UTC): P = (H + L + C) / 3, R1/S1, R2/S2.
+// candles — [{ t, h, l, c }] часовые или мельче, нужен хотя бы один полный прошлый день.
+export function pivotLevels(candles, now = Date.now()) {
+  const day = 86400000;
+  const today = Math.floor(now / day) * day;
+  const prev = (candles || []).filter((k) => k.t >= today - day && k.t < today);
+  if (prev.length < 12) return null;
+  const H = Math.max(...prev.map((k) => k.h)), L = Math.min(...prev.map((k) => k.l)), C = prev[prev.length - 1].c;
+  const P = (H + L + C) / 3;
+  return { P, R1: 2 * P - L, S1: 2 * P - H, R2: P + (H - L), S2: P - (H - L) };
+}
+
 // points — [t, price][], tools — настройки из chartTools.js, fibManual — { t1, p1, t2, p2 } или null.
 // Считает только включённые инструменты.
 export function computeIndicators(points, tools, fibManual = null) {
   const close = points.map((p) => p[1]);
-  const out = { ma: [], bb: null, rsi: null, macd: null, fib: null, extremes: null };
+  const out = { ma: [], bb: null, rsi: null, macd: null, fib: null, extremes: null, zigzag: null };
   if (tools.ma.on) {
     tools.ma.lines.forEach((l, i) => {
       if (!l.on) return;
@@ -158,5 +198,6 @@ export function computeIndicators(points, tools, fibManual = null) {
     else if (tools.fib.mode === 'auto') out.fib = autoFib(points);
   }
   if (tools.extremes.on) out.extremes = extremes(points);
+  if (tools.zigzag?.on) { out.zigzag = zigzag(points, tools.zigzag.dev); out.zigzagDev = tools.zigzag.dev; }
   return out;
 }

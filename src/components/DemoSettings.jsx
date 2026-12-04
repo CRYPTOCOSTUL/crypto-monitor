@@ -84,12 +84,18 @@ export function NewAccountForm({ onCreate, onCancel, count = 0 }) {
   const [spread, setSpread] = useState(0.1);
   const [error, setError] = useState(null);
 
-  function submit(e) {
+  const [sending, setSending] = useState(false);
+  async function submit(e) {
     e.preventDefault();
+    if (sending) return;
+    setError(null);
     try {
       const amount = custom !== '' ? Number(custom.replace(',', '.').replace(/\s/g, '')) : start;
-      onCreate(createAccount({ name, start: amount, leverage, spread }));
-    } catch (err) { setError(err.message); }
+      // проверяем на месте, на сервер уходят только настройки
+      const a = createAccount({ name, start: amount, leverage, spread });
+      setSending(true);
+      await onCreate({ name: a.name, start: a.start, leverage: a.leverage, spread: a.spread });
+    } catch (err) { setError(err.message); setSending(false); }
   }
 
   return (
@@ -117,7 +123,7 @@ export function NewAccountForm({ onCreate, onCancel, count = 0 }) {
       <SpreadField value={spread} onChange={setSpread} />
       {error && <p className="status err" role="alert">{error}</p>}
       <div className="row">
-        <button type="submit" className="primary">Открыть счёт</button>
+        <button type="submit" className="primary" disabled={sending}>{sending ? 'Открываем…' : 'Открыть счёт'}</button>
         {onCancel && <button type="button" onClick={onCancel}>Отмена</button>}
       </div>
     </form>

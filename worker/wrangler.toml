@@ -28,3 +28,13 @@ class_name = "Counters"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Counters"]
+
+# Демо-счета торговой платформы: Durable Object на SQLite. Раз в минуту проверяет стопы и заявки,
+# пока есть открытые позиции. Создаётся сам при `npx wrangler deploy`.
+[[durable_objects.bindings]]
+name = "DEMO"
+class_name = "DemoHub"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["DemoHub"]

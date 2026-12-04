@@ -317,7 +317,7 @@ button.link.danger{color:var(--down)}
 .demo-form .custom-amount{max-width:140px;flex:0 1 140px}
 .demo-form select{max-width:280px}
 .spread-presets button{font-size:13px;padding:5px 9px}
-.account-page header .button{margin-left:auto}
+.account-page header h1{margin:0 auto 0 0}
 .demo-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:0 0 14px}
 .demo-card.active{border-color:var(--accent)}
 .demo-card-head{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;margin:0 0 10px}
@@ -384,3 +384,46 @@ main:has(.trade-page){max-width:1240px}
 .pc-mark.liq line{stroke:var(--star);stroke-dasharray:2 3}.pc-mark.liq text,.pc-mark-off.liq{fill:var(--star)}
 @media (max-width:1000px){.trade-grid{grid-template-columns:1fr 290px}.instruments{grid-column:1/3;display:flex;overflow-x:auto;max-height:none}.instruments button{flex:0 0 120px}}
 @media (max-width:700px){.trade-grid{grid-template-columns:1fr}.instruments{grid-column:auto}}
+.pc-candles .up line,.pc-candles .up rect{stroke:var(--up);fill:var(--up)}
+.pc-candles .down line,.pc-candles .down rect{stroke:var(--down);fill:var(--down)}
+.pc-candles line{stroke-width:1}
+.pc-vol{opacity:.22;stroke:none}.pc-vol.up{fill:var(--up)}.pc-vol.down{fill:var(--down)}
+.pc-zz path{fill:none;stroke:#b36ad9;stroke-width:1.6}
+.pc-zz path.open{stroke-dasharray:none}
+.pc-zz text{font-size:10px;font-weight:600;fill:#b36ad9}
+.swatch.zz{background:#b36ad9}
+.pc-mark.pivot line{stroke:var(--mute);stroke-dasharray:1 3}.pc-mark.pivot text,.pc-mark-off.pivot{fill:var(--mute)}
+.pc-mark.order line{stroke:var(--accent);stroke-dasharray:8 4}.pc-mark.order text,.pc-mark-off.order{fill:var(--accent)}
+
+/* ---------- терминал: волатильность, заявки, новости, рейтинг, ключ ---------- */
+.vol-badge{--vol:var(--up);border:1px solid var(--vol);border-left-width:5px;border-radius:8px;background:var(--surface);padding:10px 14px;margin:0 0 12px}
+.vol-badge p{margin:4px 0 0}
+.vol-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.vol-dot{width:10px;height:10px;border-radius:50%;background:var(--vol)}
+.vol-verdict{margin-left:auto;background:var(--vol);color:#fff;border-radius:999px;padding:1px 10px;font-size:13px;font-weight:600}
+.vol-low{--vol:var(--accent)}
+.vol-normal{--vol:var(--up)}
+.vol-high{--vol:#e08a00}
+.vol-extreme{--vol:var(--down)}
+.order-kind{margin-bottom:8px}
+.order-type{min-height:2.6em}
+.warn-text{color:#e08a00}
+.instruments .dot.order{background:transparent;border:2px solid var(--accent);width:5px;height:5px}
+.trade-notes li.info{color:var(--accent)}
+.trade-notes li.notes-all{border:0;background:none;padding:0;justify-content:flex-end}
+.news-list{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:8px}
+.news-list li{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;justify-content:space-between;border-bottom:1px solid var(--line);padding-bottom:6px}
+.news-list a{color:var(--ink);text-decoration:none;font-weight:500}
+.news-list a:hover{color:var(--accent);text-decoration:underline}
+.news-box h3{font-size:14px;color:var(--mute);margin:12px 0 6px}
+.key-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.key-row code{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 10px;word-break:break-all}
+.key-row input{flex:1;min-width:200px}
+.leader-opt{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:8px 0}
+.leader-opt legend{font-weight:600;padding:0 4px}
+.check{display:flex;gap:8px;align-items:center;margin:6px 0}
+.badge.leader{color:var(--star)}
+.leaders-page header,.account-page header{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.leaders-page header h1{margin:0 auto 0 0}
+.pos-table.leaders tr.me td{background:color-mix(in srgb,var(--accent) 12%,transparent);font-weight:600}
+.pos-table.leaders .badge{margin-left:6px;color:var(--accent)}

@@ -54,7 +54,7 @@ function Tool({ title, hint, on, onToggle, children }) {
 export default function ChartTools({
   tools, onChange, mode, setMode,
   levelText, setLevelText, onSubmitLevel, canDraw,
-  fibManual, onFibClear, srAvailable,
+  fibManual, onFibClear, srAvailable, pivotsAvailable = false,
 }) {
   const set = (key, patch) => onChange({ ...tools, [key]: { ...tools[key], ...patch } });
   const setLine = (i, patch) => set('ma', { lines: tools.ma.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
@@ -168,6 +168,24 @@ export default function ChartTools({
         />
 
         <Tool
+          title="ZigZag"
+          hint="Соединяет развороты цены, пропуская колебания меньше заданного процента: видно волны и их размер."
+          on={tools.zigzag.on}
+          onToggle={(v) => set('zigzag', { on: v })}
+        >
+          <NumField label="Разворот от, %" kind="dev" value={tools.zigzag.dev} onChange={(v) => set('zigzag', { dev: v })} />
+        </Tool>
+
+        {pivotsAvailable && (
+          <Tool
+            title="Точки разворота (пивоты)"
+            hint="Уровни дня по максимуму, минимуму и закрытию вчерашнего дня (UTC): P — центр, R1/R2 — сопротивления, S1/S2 — поддержки."
+            on={tools.pivots.on}
+            onToggle={(v) => set('pivots', { on: v })}
+          />
+        )}
+
+        <Tool
           title="Максимум и минимум периода"
           hint="Отметки самой высокой и самой низкой цены на графике."
           on={tools.extremes.on}
@@ -190,7 +208,7 @@ export default function ChartTools({
 
       <p className="tools-foot">
         <button className="link" onClick={() => { onChange(JSON.parse(JSON.stringify(DEFAULT_TOOLS))); setMode(null); }}>Сбросить настройки</button>
-        <span className="mute small">Параметры по умолчанию — классические: EMA 20 / SMA 50, Боллинджер 20 и 2σ, RSI 14 (70/30), MACD 12/26/9. Индикаторы считаются по точкам графика выбранного периода.</span>
+        <span className="mute small">Параметры по умолчанию — классические: EMA 20 / SMA 50, Боллинджер 20 и 2σ, RSI 14 (70/30), MACD 12/26/9, ZigZag 2%. Индикаторы считаются по точкам графика выбранного периода.</span>
       </p>
     </div>
   );
