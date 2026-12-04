@@ -68,7 +68,7 @@ export default function TradePage() {
   const inst = instrumentFor(sym);
   const demo = useDemo();
   const acc = demo.active;
-  const live = useLivePrices(SYMS);
+  const live = useLivePrices(SYMS, sym); // цена монеты на экране — с каждой сделкой на бирже
   const { mids } = live;
   useTriggerWatch(acc, mids, demo.refresh);
 
@@ -121,7 +121,7 @@ export default function TradePage() {
     setLevelText('');
   }
 
-  // индикаторы считаем по закрытым свечам: живая точка не дёргает MA каждые 3 секунды
+  // индикаторы считаем по закрытым свечам: живая точка не дёргает MA с каждым тиком
   const ind = useMemo(() => (candles.data ? computeIndicators(candles.data.points, tools, fibManual) : null), [candles.data, tools, fibManual]);
   const vol = useMemo(() => (week.data ? volatility(week.data.ohlc) : null), [week.data]);
   const analysis = useMemo(() => (week.data
@@ -217,7 +217,7 @@ export default function TradePage() {
     if (id === 'cancel') return safe((api) => api.cancel(acc.id, m.order));
     const p = acc.positions.find((x) => x.id === m.pos);
     if (!p) return undefined;
-    if (id === 'close') return safe((api) => api.close(acc.id, p.id));
+    if (id === 'close') return safe((api) => api.close(acc.id, p.id, mids[p.sym]));
     if (id === 'sl') return safe((api) => api.stops(acc.id, p.id, defaultStop(p, 'sl'), p.tp));
     if (id === 'tp') return safe((api) => api.stops(acc.id, p.id, p.sl, defaultStop(p, 'tp')));
     if (id === 'rm') return safe((api) => api.stops(acc.id, p.id, m.role === 'sl' ? null : p.sl, m.role === 'tp' ? null : p.tp));
@@ -372,7 +372,7 @@ export default function TradePage() {
             </ul>
           )}
           <p className="mute small">
-            Цены {live.src ? `${live.src}, ` : ''}обновляются каждые 3 секунды{candles.data ? `, свечи — ${candles.data.src}` : ''}. Сделки демо: деньги ненастоящие.
+            Цены {live.src ? `${live.src}, ` : ''}{live.live ? 'идут в реальном времени' : 'обновляются каждые 3 секунды'}{candles.data ? `, свечи — ${candles.data.src}` : ''}. Сделки демо: деньги ненастоящие.
             {' '}Позицию можно закрыть кнопкой ✕ на графике, стоп-лосс и тейк-профит — поставить кнопками «+ SL» и «+ TP» и перетащить мышью.
             {tools.sr.on && !WEEK_TF.includes(tf) ? ' Поддержка и сопротивление видны на свечах «1 ч» и «4 ч».' : ''}
             {tools.pivots.on && !INTRADAY.includes(tf) ? ' Пивоты — уровни одного дня, они видны на свечах до 4 ч.' : ''}
@@ -387,7 +387,7 @@ export default function TradePage() {
             suggestLev={vol?.maxLev ?? null}
             onSubmit={(op, order) => run((api) => api[op](acc.id, order))}
           />
-          <SymPositions acc={acc} sym={sym} mids={mids} onClose={(id) => safe((api) => api.close(acc.id, id))} />
+          <SymPositions acc={acc} sym={sym} mids={mids} onClose={(id) => safe((api) => api.close(acc.id, id, mids[sym]))} />
         </div>
       </div>
 
@@ -399,7 +399,7 @@ export default function TradePage() {
         </span>
         {tab === 'pos' && acc.positions.length > 1 && (
           <button className="link" onClick={() => {
-            if (window.confirm('Закрыть все позиции по текущим ценам?')) safe((api) => api.closeAll(acc.id));
+            if (window.confirm('Закрыть все позиции по текущим ценам?')) safe((api) => api.closeAll(acc.id, mids));
           }}>Закрыть все</button>
         )}
         {tab === 'pos' && (
@@ -407,7 +407,7 @@ export default function TradePage() {
             acc={acc}
             mids={mids}
             onPick={pick}
-            onClose={(id) => safe((api) => api.close(acc.id, id))}
+            onClose={(id) => safe((api) => api.close(acc.id, id, mids[acc.positions.find((x) => x.id === id)?.sym]))}
             onStops={(posId, sl, tp) => run((api) => api.stops(acc.id, posId, sl, tp))}
           />
         )}

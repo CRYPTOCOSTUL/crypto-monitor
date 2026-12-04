@@ -24,6 +24,11 @@ export class DemoError extends Error {
 
 const MAX_BACK = 16 * 3600_000; // минутных свечей за раз — до 1000
 const PRICE_TTL = 2000;
+// Цена с экрана: принимаем, если она была на рынке за последние 2 минуты (минутные свечи)
+// и не дальше 0,5% от текущей; без свечей — не дальше 0,2%. Иначе сделка идёт по цене сервера.
+const SCREEN_WINDOW = 120_000;
+const SCREEN_MAX = 0.005;
+const SCREEN_NO_BARS = 0.002;
 
 export interface LeaderRow { nick: string; ret: number; trades: number; leverage: number; me?: boolean }
 
@@ -44,6 +49,22 @@ export class DemoLogic {
     const got = await this.src.tickers(all);
     this.px = { t: this.now(), prices: { ...this.px.prices, ...got } };
     return this.px.prices;
+  }
+
+  // Цена, которую человек видел на экране, если она честная; иначе null
+  async screenPrice(sym: string, want: unknown): Promise<number | null> {
+    const w = Number(want);
+    if (!E.instrumentFor(sym) || !(w > 0) || !Number.isFinite(w)) return null;
+    const [px, bars] = await Promise.all([
+      this.prices([sym]),
+      this.src.bars(sym, this.now() - SCREEN_WINDOW).catch(() => [] as Bar[]),
+    ]);
+    const cur = px[sym];
+    if (!(cur > 0) || Math.abs(w / cur - 1) > SCREEN_MAX) return null;
+    const recent = bars.filter((b) => b.t >= this.now() - SCREEN_WINDOW - 60_000);
+    if (!recent.length) return Math.abs(w / cur - 1) <= SCREEN_NO_BARS ? w : null;
+    const lo = Math.min(cur, ...recent.map((b) => b.l)), hi = Math.max(cur, ...recent.map((b) => b.h));
+    return w >= lo * (1 - 1e-4) && w <= hi * (1 + 1e-4) ? w : null;
   }
 
   private symsOf(a: Acc): string[] {
@@ -169,14 +190,23 @@ export class DemoLogic {
     return this.act(owner, id, [], (a) => E.updateSettings(a, { name: p.name, leverage: p.leverage, spread: p.spread, nick: p.nick, public: p.public }));
   }
   reset(owner: string, id: string) { return this.act(owner, id, [], (a) => E.resetAccount(a, this.now())); }
-  open(owner: string, id: string, order: Record<string, any>) {
-    return this.act(owner, id, [String(order?.sym)], (a, px) => E.openPosition(a, order, px, this.now()).acc);
+  // Открытие и закрытие — по цене с экрана (order.px / px), если она честная: человек видит одну цену и получает её
+  async open(owner: string, id: string, order: Record<string, any>) {
+    const sym = String(order?.sym);
+    const seen = await this.screenPrice(sym, order?.px);
+    return this.act(owner, id, [sym], (a, px) => E.openPosition(a, order, seen ? { ...px, [sym]: seen } : px, this.now()).acc);
   }
-  close(owner: string, id: string, posId: string) {
-    return this.act(owner, id, [], (a, px) => E.closePosition(a, posId, px, 'manual', this.now()).acc);
+  async close(owner: string, id: string, posId: string, want?: unknown) {
+    const pos = (await this.load(owner, id)).positions.find((p: any) => p.id === posId);
+    const seen = pos ? await this.screenPrice(pos.sym, want) : null;
+    return this.act(owner, id, [], (a, px) => E.closePosition(a, posId, seen ? { ...px, [pos.sym]: seen } : px, 'manual', this.now()).acc);
   }
-  closeAll(owner: string, id: string) {
-    return this.act(owner, id, [], (a0, px) => {
+  async closeAll(owner: string, id: string, wants?: Record<string, unknown>) {
+    const seen: Record<string, number> = {};
+    const syms: string[] = [...new Set<string>((await this.load(owner, id)).positions.map((p: any) => String(p.sym)))];
+    await Promise.all(syms.map(async (s) => { const v = await this.screenPrice(s, wants?.[s]); if (v) seen[s] = v; }));
+    return this.act(owner, id, [], (a0, px0) => {
+      const px = { ...px0, ...seen };
       let a = a0;
       for (const p of a0.positions) if (px[p.sym]) a = E.closePosition(a, p.id, px, 'manual', this.now()).acc;
       return a;

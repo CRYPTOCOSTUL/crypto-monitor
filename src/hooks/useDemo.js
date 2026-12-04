@@ -4,10 +4,12 @@
 //     act(fn) — действие (fn получает demoApi, возвращает промис состояния). Ошибку пробрасывает вызвавшему.
 //     Счета из прошлой версии (localStorage) один раз переносятся на сервер.
 //     notes — события, которых человек ещё не видел (сработал стоп, исполнилась заявка).
-//   useLivePrices(syms) → { prices: { BTC: { price, open } }, mids: { BTC: число }, src, error, updatedAt }
+//   useLivePrices(syms, focus) → { prices: { BTC: { price, open } }, mids: { BTC: число }, src, error, updatedAt, live }
+//     live — цены идут живым потоком (WebSocket), иначе опрос раз в 3 секунды
 //   useTriggerWatch(acc, mids, refresh) — если по живой цене сработал бы стоп или заявка, сразу спрашивает сервер.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchTickers } from '../lib/livePrices.js';
+import { openStream } from '../lib/liveStream.js';
 import { tick } from '../lib/demoTrading.js';
 import { demoApi } from '../lib/demoApi.js';
 
@@ -90,30 +92,90 @@ export function useDemo({ poll = 15000 } = {}) {
   return { ...state, active, setActive, act, refresh, notes, dismiss };
 }
 
-const REFRESH_MS = 3000;
+const REFRESH_MS = 3000;   // опрос, когда живого потока нет
+const FLUSH_MS = 200;      // как часто перерисовываем живые цены
+const WS_STALE = 4000;     // поток молчит дольше — подстраховываемся опросом
 
-export function useLivePrices(syms) {
+// Цены: снимок по REST сразу, дальше живой поток Binance (WebSocket). Пока поток молчит — опрос раз в 3 секунды.
+// focus — монета на экране: её цена приходит с каждой сделкой на бирже.
+export function useLivePrices(syms, focus = null) {
   const key = syms.join(',');
-  const [state, setState] = useState({ prices: {}, src: '', error: null, updatedAt: null });
+  const [state, setState] = useState({ prices: {}, src: '', error: null, updatedAt: null, live: false });
 
   useEffect(() => {
     const list = key.split(',').filter(Boolean);
     if (!list.length) return undefined;
-    let ctl = null, timer = null, alive = true;
-    async function load() {
-      if (typeof document !== 'undefined' && document.hidden) { timer = setTimeout(load, REFRESH_MS); return; }
-      ctl = new AbortController();
-      try {
-        const { src, prices } = await fetchTickers(list, { signal: ctl.signal });
-        if (alive) setState((s) => ({ prices: { ...s.prices, ...prices }, src, error: null, updatedAt: Date.now() }));
-      } catch (e) {
-        if (alive && !ctl.signal.aborted) setState((s) => ({ ...s, error: e.message || 'нет котировок' }));
+    let ctl = null, timer = null, alive = true, stop = null, wsAt = 0, wsOpen = false;
+    const pending = {};
+    const hidden = () => typeof document !== 'undefined' && document.hidden;
+
+    async function poll() {
+      timer = null;
+      const wsFresh = wsOpen && Date.now() - wsAt < WS_STALE;
+      if (!hidden() && !wsFresh) {
+        ctl = new AbortController();
+        try {
+          const { src, prices } = await fetchTickers(list, { signal: ctl.signal });
+          // живой поток мог успеть прислать цену свежее — её не перетираем
+          if (alive && !(wsOpen && Date.now() - wsAt < WS_STALE)) {
+            setState((s) => ({ prices: { ...s.prices, ...prices }, src, error: null, updatedAt: Date.now(), live: false }));
+          }
+        } catch (e) {
+          if (alive && !ctl.signal.aborted) setState((s) => ({ ...s, error: e.message || 'нет котировок' }));
+        }
       }
-      if (alive) timer = setTimeout(load, REFRESH_MS);
+      if (alive) timer = setTimeout(poll, REFRESH_MS);
     }
-    load();
-    return () => { alive = false; ctl?.abort(); clearTimeout(timer); };
-  }, [key]);
+
+    let tradeAt = 0; // когда пришла последняя сделка по монете на экране
+    function onPrice(p) {
+      wsAt = Date.now();
+      const cur = pending[p.sym] || {};
+      if (p.kind === 'trade') tradeAt = wsAt;
+      // у монеты на экране цену берём из сделок: мини-тикер раз в секунду может отставать
+      const skipPrice = p.kind === 'mini' && p.sym === focus && wsAt - tradeAt < 3000;
+      pending[p.sym] = {
+        price: skipPrice ? cur.price : p.price,
+        open: p.open ?? cur.open,
+      };
+    }
+    const flush = setInterval(() => {
+      const upd = Object.entries(pending).filter(([, v]) => v.price > 0 || v.open > 0);
+      for (const k of Object.keys(pending)) delete pending[k];
+      if (!upd.length || !alive) return;
+      setState((st) => {
+        const prices = { ...st.prices };
+        for (const [s, v] of upd) {
+          const price = v.price > 0 ? v.price : st.prices[s]?.price;
+          if (!(price > 0)) continue;
+          prices[s] = { price, open: v.open ?? st.prices[s]?.open ?? null };
+        }
+        return { prices, src: 'Binance', error: null, updatedAt: Date.now(), live: true };
+      });
+    }, FLUSH_MS);
+
+    const startWs = () => {
+      if (stop) return;
+      stop = openStream({
+        syms: list, focus, onPrice,
+        onState: (st) => { wsOpen = st === 'open'; if (!wsOpen && alive) setState((s) => ({ ...s, live: false })); },
+      });
+    };
+    const stopWs = () => { stop?.(); stop = null; wsOpen = false; };
+    const onVis = () => { if (hidden()) stopWs(); else { startWs(); if (!timer) poll(); } };
+
+    poll();
+    if (!hidden()) startWs();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      alive = false;
+      ctl?.abort();
+      clearTimeout(timer);
+      clearInterval(flush);
+      stopWs();
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [key, focus]);
 
   const mids = useMemo(() => Object.fromEntries(Object.entries(state.prices).map(([k, v]) => [k, v.price])), [state.prices]);
   return { ...state, mids };

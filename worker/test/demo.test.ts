@@ -52,6 +52,42 @@ describe('демо-счета на сервере', () => {
     expect(store.map.get('active')).toEqual([]);
   });
 
+  it('сделка по цене с экрана: принимаем, если она была на рынке; иначе — по цене сервера', async () => {
+    const { logic, fp, at } = setup();
+    let s = await logic.create('o1', { name: 'A', start: 1000, leverage: 10, spread: 0 });
+    const id = s.accounts[0].id;
+    // за последние 2 минуты BTC ходил от 99,6 до 100,6, сейчас 100
+    fp.state.bars.BTC = [
+      { t: at() - 120_000, o: 100, h: 100.6, l: 99.8, c: 100.2 },
+      { t: at() - 60_000, o: 100.2, h: 100.3, l: 99.6, c: 100 },
+    ];
+    s = await logic.open('o1', id, { sym: 'BTC', side: 'buy', margin: 100, leverage: 10, px: 99.7 });
+    expect(s.accounts[0].positions[0].entry).toBe(99.7);
+    // цена в пределах свечей — закрываем по ней
+    s = await logic.close('o1', id, s.accounts[0].positions[0].id, 100.45);
+    expect(s.accounts[0].history[0]).toMatchObject({ exit: 100.45 });
+    s = await logic.open('o1', id, { sym: 'BTC', side: 'buy', margin: 100, leverage: 10, px: 100.4 });
+    s = await logic.close('o1', id, s.accounts[0].positions[0].id, 100.9); // выше максимума свечей — по цене сервера
+    expect(s.accounts[0].history[0].exit).toBe(100);
+    s = await logic.open('o1', id, { sym: 'BTC', side: 'buy', margin: 100, leverage: 10, px: 'abc' });
+    expect(s.accounts[0].positions[0].entry).toBe(100);
+
+    // без свечей — допуск 0,2% от текущей цены
+    fp.state.bars.BTC = [];
+    expect(await logic.screenPrice('BTC', 100.15)).toBe(100.15);
+    expect(await logic.screenPrice('BTC', 100.3)).toBeNull();
+    // дальше 0,5% — никогда, даже если свечи позволяют
+    fp.state.bars.BTC = [{ t: at() - 30_000, o: 100, h: 102, l: 98, c: 100 }];
+    expect(await logic.screenPrice('BTC', 101)).toBeNull();
+    expect(await logic.screenPrice('NOPE', 100)).toBeNull();
+
+    // «Закрыть все» тоже по ценам с экрана
+    fp.state.bars.BTC = [{ t: at() - 30_000, o: 100, h: 100.3, l: 99.9, c: 100 }];
+    s = await logic.closeAll('o1', id, { BTC: 100.25 });
+    expect(s.accounts[0].positions).toEqual([]);
+    expect(s.accounts[0].history[0].exit).toBe(100.25);
+  });
+
   it('будильник закрывает по стоп-лоссу по минутной свече, пока сайт закрыт', async () => {
     const { logic, fp, tick, at } = setup();
     let s = await logic.create('o1', { name: 'A', start: 1000, leverage: 10, spread: 0 });

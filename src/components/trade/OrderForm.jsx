@@ -51,7 +51,8 @@ export default function OrderForm({ acc, sym, mids, onSubmit, suggestLev = null 
     setSending(side);
     setMsg(null);
     const type = types[side];
-    const order = { sym, side, margin: m, leverage, sl, tp, ...(kind === 'pending' ? { price: at } : {}) };
+    // px — цена на экране в момент нажатия: сервер откроет по ней, если она была на рынке
+    const order = { sym, side, margin: m, leverage, sl, tp, ...(kind === 'pending' ? { price: at } : { px: mid }) };
     try {
       await onSubmit(kind === 'pending' ? 'place' : 'open', order);
       setMsg({

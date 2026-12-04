@@ -47,8 +47,9 @@ export const demoApi = {
   reset: (id) => call('reset', { id }),
   remove: (id) => call('remove', { id }),
   open: (id, order) => call('open', { id, order }),
-  close: (id, posId) => call('close', { id, posId }),
-  closeAll: (id) => call('closeAll', { id }),
+  // px / pxs — цена, которую человек видит на экране: сервер закроет по ней, если она была на рынке
+  close: (id, posId, px) => call('close', { id, posId, px }),
+  closeAll: (id, pxs) => call('closeAll', { id, pxs }),
   stops: (id, posId, sl, tp) => call('stops', { id, posId, sl, tp }),
   place: (id, order) => call('place', { id, order }),
   cancel: (id, orderId) => call('cancel', { id, orderId }),

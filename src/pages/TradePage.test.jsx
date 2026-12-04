@@ -41,9 +41,10 @@ async function demoRoute(url, init) {
       : op === 'create' ? await logic.create(owner, b.settings)
       : op === 'import' ? await logic.import(owner, b.accounts)
       : op === 'settings' ? await logic.settings(owner, b.id, b.patch)
-      : op === 'reset' || op === 'remove' || op === 'closeAll' ? await logic[op](owner, b.id)
+      : op === 'reset' || op === 'remove' ? await logic[op](owner, b.id)
+      : op === 'closeAll' ? await logic.closeAll(owner, b.id, b.pxs)
       : op === 'open' || op === 'place' ? await logic[op](owner, b.id, b.order)
-      : op === 'close' ? await logic.close(owner, b.id, b.posId)
+      : op === 'close' ? await logic.close(owner, b.id, b.posId, b.px)
       : op === 'stops' ? await logic.stops(owner, b.id, b.posId, b.sl, b.tp)
       : op === 'cancel' ? await logic.cancel(owner, b.id, b.orderId)
       : null;
@@ -63,6 +64,7 @@ const klines = (n, step) => Array.from({ length: n }, (_, i) => {
 beforeEach(() => {
   const mem = new Map();
   vi.stubGlobal('localStorage', { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) });
+  vi.stubGlobal('WebSocket', undefined); // живой поток не открываем: цены идут опросом
   btc = 100000;
   server = memStore();
   logic = new DemoLogic(server, {

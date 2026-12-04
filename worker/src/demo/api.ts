@@ -1,6 +1,7 @@
 // demo/api.ts — адреса демо-торговли для сайта.
 //   GET  /demo/state                     — счета владельца (Authorization: Bearer <ключ>)
 //   POST /demo/<действие> { id, ... }    — create, import, settings, reset, remove, open, close, closeAll, stops, place, cancel
+//     open: order.px, close: px, closeAll: pxs { BTC: цена } — цена с экрана (сервер проверяет, была ли она на рынке)
 //   GET  /demo/leaderboard               — рейтинг недели (ключ необязателен: с ним помечаем свои строки)
 // Ключ — случайная строка, которую создаёт браузер; на сервере хранится только её SHA-256.
 import { callDemo, type DemoOp } from './hub';
@@ -20,9 +21,10 @@ function argsFor(op: string, b: Record<string, any>): unknown[] | null {
     case 'create': return [b.settings ?? {}];
     case 'import': return [Array.isArray(b.accounts) ? b.accounts : []];
     case 'settings': return [String(b.id ?? ''), b.patch ?? {}];
-    case 'reset': case 'remove': case 'closeAll': return [String(b.id ?? '')];
+    case 'reset': case 'remove': return [String(b.id ?? '')];
+    case 'closeAll': return [String(b.id ?? ''), b.pxs && typeof b.pxs === 'object' ? b.pxs : {}];
     case 'open': case 'place': return [String(b.id ?? ''), b.order ?? {}];
-    case 'close': return [String(b.id ?? ''), String(b.posId ?? '')];
+    case 'close': return [String(b.id ?? ''), String(b.posId ?? ''), b.px ?? null];
     case 'stops': return [String(b.id ?? ''), String(b.posId ?? ''), b.sl ?? '', b.tp ?? ''];
     case 'cancel': return [String(b.id ?? ''), String(b.orderId ?? '')];
     default: return null;
