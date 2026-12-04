@@ -173,6 +173,27 @@ describe('торговая платформа', () => {
     expect(screen.getByRole('button', { name: 'Линия' }).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it('кнопки «Купить» и «Продать» сразу открывают сделку; «По цене» — заявку в нужную сторону', async () => {
+    await logic.create(`own-${(await import('../lib/demoApi.js')).getKey()}`, { name: 'A', start: 10000, leverage: 10, spread: 0 });
+    renderAt('/trade/BTC');
+    const form = await screen.findByRole('form', { name: 'Новая сделка' });
+    await waitFor(() => expect(within(form).getByRole('button', { name: /Продать BTC по 100\s000/ }).disabled).toBe(false));
+    fireEvent.click(within(form).getByRole('button', { name: /Продать BTC по/ }));
+    expect(await within(form).findByText(/Продано: BTC/)).toBeTruthy();
+    expect((await serverAccounts())[0].positions[0]).toMatchObject({ side: 'sell', margin: 100, leverage: 10 });
+
+    fireEvent.click(within(form).getByRole('button', { name: /Купить BTC по/ }));
+    expect(await within(form).findByText(/Куплено: BTC/)).toBeTruthy();
+    expect((await serverAccounts())[0].positions.map((p) => p.side)).toEqual(['sell', 'buy']);
+
+    fireEvent.click(within(form).getByRole('button', { name: 'По цене' }));
+    fireEvent.change(within(form).getByLabelText('Цена заявки'), { target: { value: '105000' } });
+    expect(within(form).getByText(/Продажа по лимиту: откроется, когда цена поднимется/)).toBeTruthy();
+    fireEvent.click(within(form).getByRole('button', { name: /Поставить заявку: продать BTC по 105\s000/ }));
+    expect(await within(form).findByText(/Заявка поставлена/)).toBeTruthy();
+    expect((await serverAccounts())[0].orders[0]).toMatchObject({ side: 'sell', type: 'limit', price: 105000 });
+  });
+
   it('ошибку сервера показывает у формы: неправильный стоп-лосс', async () => {
     await logic.create(`own-${(await import('../lib/demoApi.js')).getKey()}`, { name: 'A', start: 10000, leverage: 5, spread: 0.1 });
     renderAt('/trade/BTC');
@@ -193,7 +214,7 @@ describe('торговая платформа', () => {
     await waitFor(() => expect(within(form).getByLabelText('Цена заявки').value).not.toBe(''));
     fireEvent.change(within(form).getByLabelText('Цена заявки'), { target: { value: '95000' } });
     expect(within(form).getByText(/Покупка по лимиту: откроется, когда цена опустится/)).toBeTruthy();
-    fireEvent.click(within(form).getByRole('button', { name: /Поставить заявку/ }));
+    fireEvent.click(within(form).getByRole('button', { name: /Поставить заявку: купить/ }));
     expect(await within(form).findByText(/Заявка поставлена/)).toBeTruthy();
     expect((await serverAccounts())[0].orders[0]).toMatchObject({ sym: 'BTC', side: 'buy', type: 'limit', price: 95000 });
 

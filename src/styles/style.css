@@ -485,3 +485,9 @@ main:has(.trade-page){max-width:1680px}
 .cc-item button.x{font-size:16px;padding:0 4px}
 .trade-side{display:flex;flex-direction:column;gap:12px;min-width:0}
 .trade-side .sym-pos{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.trade-actions button{padding:10px 8px;font-size:15px}
+.trade-actions button small{font-size:13px;opacity:.95}
+.trade-actions .buy.on:hover:not(:disabled),.trade-actions .sell.on:hover:not(:disabled){filter:brightness(1.08)}
+.trade-actions button:disabled{opacity:.45;cursor:not-allowed}
+.order-form .stops .field > span{flex-wrap:wrap;justify-content:flex-start;align-items:baseline;gap:0 8px;white-space:nowrap}
+.quick-stops{display:inline-flex;gap:8px}
