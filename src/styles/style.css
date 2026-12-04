@@ -300,3 +300,87 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .contracts li.open{padding-bottom:4px}
 .contracts .result{margin:4px 0 8px}
 .actions .alert-note{flex-basis:100%}
+
+/* ---------- Демо-торговля: кабинет и платформа ---------- */
+a.button{display:inline-block;font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:7px 10px;text-decoration:none;white-space:nowrap}
+a.button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+a.button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.nav a.trade-link{border-color:var(--up);color:var(--up);font-weight:600}
+.nav a.trade-link.on{background:var(--up);border-color:var(--up);color:#fff}
+.coin-head .trade-btn{padding:6px 14px}
+button.link.danger{color:var(--down)}
+.status.ok{color:var(--up)}
+.demo-form{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px;margin:0 0 16px;display:grid;gap:12px;max-width:640px}
+.demo-form.inner{border:0;padding:0;margin:12px 0 0;background:none}
+.demo-form h2{font-size:17px;margin:0}
+.demo-form .tabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.demo-form .custom-amount{max-width:140px;flex:0 1 140px}
+.demo-form select{max-width:280px}
+.spread-presets button{font-size:13px;padding:5px 9px}
+.account-page header .button{margin-left:auto}
+.demo-card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:0 0 14px}
+.demo-card.active{border-color:var(--accent)}
+.demo-card-head{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;margin:0 0 10px}
+.demo-card-head h2{font-size:17px;margin:0}
+.demo-card-head .badge{color:var(--accent)}
+.demo-figures,.trade-summary{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin:0 0 12px;font-variant-numeric:tabular-nums}
+.demo-figures div,.trade-summary div{display:grid;gap:2px}
+.demo-figures span,.trade-summary span{font-size:12px;color:var(--mute)}
+.demo-figures b,.trade-summary b{font-size:15px;font-weight:600}
+.demo-last{list-style:none;margin:0 0 12px;padding:0;font-size:13px;font-variant-numeric:tabular-nums}
+.demo-last li{display:flex;gap:10px;padding:4px 0;border-top:1px solid var(--line)}
+.demo-last li b{margin-left:auto}
+
+main:has(.trade-page){max-width:1240px}
+.trade-head{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.trade-head h1{margin:0 auto 0 0}
+.badge.demo{background:var(--star);color:#16202a;border-radius:4px;padding:1px 6px;font-weight:700;font-size:11px;vertical-align:middle}
+.acc-pick{display:flex;gap:6px;align-items:center}
+.acc-pick select{max-width:320px}
+.trade-summary{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+.trade-summary .warn b{color:var(--down)}
+.trade-notes{list-style:none;padding:0;margin:0 0 12px;display:grid;gap:6px}
+.trade-notes li{display:flex;align-items:center;justify-content:space-between;background:var(--surface);border:1px solid currentColor;border-radius:6px;padding:4px 4px 4px 12px;font-weight:500}
+.trade-grid{display:grid;grid-template-columns:170px minmax(0,1fr) 290px;gap:14px;align-items:start}
+.instruments{display:grid;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px;max-height:640px;overflow:auto}
+.instruments button{display:grid;grid-template-columns:1fr auto;gap:0 6px;text-align:left;border:0;border-radius:6px;padding:6px 8px;font-size:13px;font-variant-numeric:tabular-nums}
+.instruments button b{grid-column:1/3;display:flex;align-items:center;gap:6px}
+.instruments button.on{background:var(--bg);outline:1px solid var(--accent)}
+.instruments .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);display:inline-block}
+.trade-chart{margin:0}
+.trade-chart .chart-bar{flex-wrap:wrap;justify-content:space-between}
+.inst-price{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-variant-numeric:tabular-nums}
+.inst-price .big{font-size:20px;font-weight:600}
+.order-form{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:12px;display:grid;gap:10px}
+.order-form input,.order-form select{max-width:none;width:100%}
+.side-switch{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.side-switch button{display:grid;gap:2px;padding:8px;font-weight:600;font-variant-numeric:tabular-nums}
+.side-switch small{font-weight:400;font-size:12px}
+.side-switch .buy.on{background:var(--up);border-color:var(--up);color:#fff}
+.side-switch .sell.on{background:var(--down);border-color:var(--down);color:#fff}
+.order-form .quick{display:flex;gap:4px}
+.order-form .quick button{flex:1;padding:4px;font-size:12px}
+.stops{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stops .field span{display:flex;justify-content:space-between}
+.stops button.link{font-size:12px}
+.order-preview{display:grid;grid-template-columns:auto 1fr;gap:4px 8px;margin:0;font-size:13px;font-variant-numeric:tabular-nums}
+.order-preview dt{color:var(--mute)}
+.order-preview dd{margin:0;text-align:right}
+.order-form .submit.buy{background:var(--up);border-color:var(--up)}
+.order-form .submit.sell{background:var(--down);border-color:var(--down)}
+.order-form .submit:disabled{opacity:.5;cursor:not-allowed}
+.trade-bottom{margin-top:14px}
+.trade-bottom > .tabs{display:inline-flex;gap:4px;margin:0 12px 10px 0}
+.pos-table td,.pos-table th{text-align:right}
+.pos-table td:first-child,.pos-table th:first-child{text-align:left;width:auto;padding-right:12px}
+.pos-table td:nth-child(2),.pos-table th:nth-child(2){text-align:right}
+.stops-edit{display:flex;gap:4px;align-items:center;justify-content:flex-end}
+.stops-edit input{width:96px;flex:none;padding:4px 6px}
+.pc-mark line{stroke-width:1.2;stroke-dasharray:5 3}
+.pc-mark text,.pc-mark-off{font-size:11px;font-weight:600}
+.pc-mark.buy line,.pc-mark.tp line{stroke:var(--up)}.pc-mark.buy text,.pc-mark.tp text,.pc-mark-off.buy,.pc-mark-off.tp{fill:var(--up)}
+.pc-mark.sell line,.pc-mark.sl line{stroke:var(--down)}.pc-mark.sell text,.pc-mark.sl text,.pc-mark-off.sell,.pc-mark-off.sl{fill:var(--down)}
+.pc-mark.buy line,.pc-mark.sell line{stroke-dasharray:none;stroke-width:1.5}
+.pc-mark.liq line{stroke:var(--star);stroke-dasharray:2 3}.pc-mark.liq text,.pc-mark-off.liq{fill:var(--star)}
+@media (max-width:1000px){.trade-grid{grid-template-columns:1fr 290px}.instruments{grid-column:1/3;display:flex;overflow-x:auto;max-height:none}.instruments button{flex:0 0 120px}}
+@media (max-width:700px){.trade-grid{grid-template-columns:1fr}.instruments{grid-column:auto}}

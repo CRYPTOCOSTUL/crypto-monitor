@@ -12,6 +12,7 @@ import { big, money, pct } from '../lib/format.js';
 import { loadCur, loadFavs, saveCur, saveFavs } from '../lib/storage.js';
 import { chainLabel } from '../lib/chains.js';
 import { nativeFor } from '../lib/nativeCoins.js';
+import { instrumentFor } from '../lib/demoTrading.js';
 import { shortAddr } from '../lib/checkFormat.js';
 import { useLoad } from '../hooks/useLoad.js';
 import PriceChart from '../components/PriceChart.jsx';
@@ -143,6 +144,7 @@ function CoinView({ id }) {
           {(d?.rank || listed?.market_cap_rank) && <span className="badge">#{d?.rank || listed?.market_cap_rank} по капитализации</span>}
         </div>
         <button className={`star${isFav ? ' on' : ''}`} onClick={toggleFav} aria-pressed={isFav} aria-label={`Избранное: ${name}`}>★</button>
+        {instrumentFor(sym) && <Link className="button primary trade-btn" to={`/trade/${instrumentFor(sym).sym}`} title="Демо-торговля: деньги ненастоящие">Торговать</Link>}
         <select aria-label="Валюта" value={cur} onChange={(e) => changeCur(e.target.value)}>
           <option value="usd">USD</option>
           <option value="brl">BRL</option>

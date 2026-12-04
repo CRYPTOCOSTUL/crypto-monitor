@@ -79,7 +79,7 @@ function pathOf(values, points, x, y) {
 const pctSigned = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(2)}%`;
 const fibPct = (r) => `${(r * 100).toFixed(1).replace('.', ',').replace(',0', '')}%`;
 
-export default function PriceChart({ points, days, fmt, levels = [], autoLevels = null, ind = null, mode = null, onAdd, onMove, onFib, onCancel }) {
+export default function PriceChart({ points, days, fmt, levels = [], marks = [], autoLevels = null, ind = null, mode = null, onAdd, onMove, onFib, onCancel }) {
   const wrapRef = useRef(null);
   const svgRef = useRef(null);
   const [width, setWidth] = useState(640);
@@ -131,7 +131,7 @@ export default function PriceChart({ points, days, fmt, levels = [], autoLevels 
     const span0 = hi - lo || hi * 0.01 || 1;
     const near = (p) => isNum(p) && p >= lo - span0 * 0.6 && p <= hi + span0 * 0.6;
     // Уровни, средние и полосы рядом с графиком расширяют шкалу; далёкие уровни показываем стрелкой у края
-    const extra = [...levels.map((l) => l.price)];
+    const extra = [...levels.map((l) => l.price), ...marks.map((m) => m.price)];
     if (ind?.bb) extra.push(...ind.bb.upper, ...ind.bb.lower);
     if (ind?.fib) extra.push(...ind.fib.levels.map((l) => l.price));
     for (const p of extra) if (near(p)) { if (p < lo) lo = p; if (p > hi) hi = p; }
@@ -145,7 +145,7 @@ export default function PriceChart({ points, days, fmt, levels = [], autoLevels 
     const area = `${line}L${x(t1).toFixed(1)},${PAD.t + MAIN_H}L${x(t0).toFixed(1)},${PAD.t + MAIN_H}Z`;
     const xTicks = Array.from({ length: 5 }, (_, i) => t0 + ((t1 - t0) * (i + 0.5)) / 5);
     return { t0, t1, yLo, yHi, x, y, price, tAt, line, area, yTicks: niceTicks(yLo, yHi, 5), xTicks };
-  }, [points, levels, ind, plotW]);
+  }, [points, levels, marks, ind, plotW]);
 
   // Полоса Боллинджера — заливка между верхней и нижней линией
   const bbArea = useMemo(() => {
@@ -342,6 +342,25 @@ export default function PriceChart({ points, days, fmt, levels = [], autoLevels 
                 <text x={PAD.l + 4} y={geo.y(l.price) - 4}>{k === 's' ? 'поддержка' : 'сопротивление'} {axisNum(l.price)}</text>
               </g>
             ))}
+
+          {/* отметки сделок: вход, стопы, стоп-аут (не перетаскиваются) */}
+          {marks.map((m) => {
+            const e = edge(m.price);
+            if (e) {
+              return (
+                <text key={m.key} className={`pc-off pc-mark-off ${m.kind}`} x={PAD.l + 4} y={e === 'top' ? PAD.t + 10 : PAD.t + MAIN_H - 4}>
+                  {e === 'top' ? '↑' : '↓'} {m.label} {axisNum(m.price)}
+                </text>
+              );
+            }
+            const yy = geo.y(m.price);
+            return (
+              <g key={m.key} className={`pc-mark ${m.kind}`}>
+                <line x1={PAD.l} x2={PAD.l + plotW} y1={yy} y2={yy} />
+                <text x={PAD.l + 4} y={yy - 4}>{m.label} {axisNum(m.price)}</text>
+              </g>
+            );
+          })}
 
           {/* максимум и минимум периода */}
           {ind?.extremes && (

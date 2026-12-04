@@ -1,4 +1,4 @@
-// NavBar — переключение между монитором, проверкой токена и списком «Мои токены».
+// NavBar — разделы сайта. «Торговать» выделена: это вход в демо-платформу.
 import { NavLink } from 'react-router-dom';
 
 export default function NavBar() {
@@ -12,6 +12,8 @@ export default function NavBar() {
       <NavLink to="/pro" className={({ isActive }) => (isActive ? 'on' : undefined)}>Pro</NavLink>
       <NavLink to="/guide" className={({ isActive }) => (isActive ? 'on' : undefined)}>Справка</NavLink>
       <NavLink to="/portfolio" className={({ isActive }) => (isActive ? 'on' : undefined)}>Мои токены</NavLink>
+      <NavLink to="/account" className={({ isActive }) => (isActive ? 'on' : undefined)}>Личный кабинет</NavLink>
+      <NavLink to="/trade" className={({ isActive }) => `trade-link${isActive ? ' on' : ''}`}>Торговать</NavLink>
     </nav>
   );
 }
