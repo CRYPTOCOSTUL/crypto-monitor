@@ -83,7 +83,7 @@ beforeEach(() => {
     }
     if (u.includes('/klines')) {
       const iv = u.match(/interval=(\w+)/)[1];
-      const step = { '1m': 60000, '5m': 300000, '15m': 900000, '1h': H, '4h': 4 * H }[iv];
+      const step = { '1m': 60000, '5m': 300000, '15m': 900000, '1h': H, '4h': 4 * H, '1d': 24 * H, '1w': 168 * H, '1M': 720 * H }[iv];
       return json(klines(Number(u.match(/limit=(\d+)/)[1]), step));
     }
     return res(404, {});
@@ -124,9 +124,53 @@ describe('торговая платформа', () => {
     expect(acc.positions[0]).toMatchObject({ sym: 'BTC', side: 'buy', margin: 200, leverage: 10, entry: 100050 });
     expect(screen.getByRole('tab', { name: 'Открытые позиции (1)' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть позицию BTC' }));
     await waitFor(() => expect(screen.getByRole('tab', { name: 'История (1)' })).toBeTruthy());
     expect((await serverAccounts())[0].balance).toBeCloseTo(998, 1); // минус спред: 2000 × 0,1%
+  });
+
+  it('сделка на графике: «+ SL» и «+ TP», убрать стоп, закрыть с подтверждением; закрыть под формой', async () => {
+    const own = `own-${(await import('../lib/demoApi.js')).getKey()}`;
+    await logic.create(own, { name: 'A', start: 10000, leverage: 10, spread: 0 });
+    renderAt('/trade/BTC');
+    const form = await screen.findByRole('form', { name: 'Новая сделка' });
+    await waitFor(() => expect(within(form).getByRole('button', { name: /Купить BTC по/ })).toBeTruthy());
+    fireEvent.click(within(form).getByRole('button', { name: /Купить BTC по/ }));
+    expect(await within(form).findByText(/Куплено: BTC/)).toBeTruthy();
+    await screen.findByRole('region', { name: 'Открытые позиции BTC' });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Поставить стоп-лосс' }));
+    await waitFor(async () => expect((await serverAccounts())[0].positions[0].sl).toBeLessThan(100000));
+    fireEvent.click(await screen.findByRole('button', { name: 'Поставить тейк-профит' }));
+    await waitFor(async () => expect((await serverAccounts())[0].positions[0].tp).toBeGreaterThan(100000));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Поставить тейк-профит' })).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Убрать стоп-лосс' }));
+    await waitFor(async () => expect((await serverAccounts())[0].positions[0].sl).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: /^Закрыть позицию BTC \(покупка/ }));
+    expect((await serverAccounts())[0].positions).toHaveLength(1); // сначала спрашивает
+    fireEvent.click(screen.getByRole('button', { name: /^Закрыть позицию BTC \(покупка.*подтвердить$/ }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'История (1)' })).toBeTruthy());
+
+    // вторая сделка — закрываем из блока под формой
+    fireEvent.click(within(form).getByRole('button', { name: /Купить BTC по/ }));
+    const box = await screen.findByRole('region', { name: 'Открытые позиции BTC' });
+    fireEvent.click(within(box).getByRole('button', { name: /^Закрыть покупка BTC/ }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'История (2)' })).toBeTruthy());
+  });
+
+  it('таймфрейм и вид графика запоминаются; свечи по умолчанию', async () => {
+    await logic.create(`own-${(await import('../lib/demoApi.js')).getKey()}`, { name: 'A', start: 10000, leverage: 10, spread: 0 });
+    const { container, unmount } = renderAt('/trade/BTC');
+    await waitFor(() => expect(container.querySelector('.pc-candles')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: '1 мес' }));
+    await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u).includes('interval=1M&limit=96'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: 'Линия' }));
+    unmount();
+    renderAt('/trade/BTC');
+    await waitFor(() => expect(screen.getByRole('button', { name: '1 мес' }).getAttribute('aria-pressed')).toBe('true'));
+    expect(screen.getByRole('button', { name: 'Линия' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('ошибку сервера показывает у формы: неправильный стоп-лосс', async () => {

@@ -1,10 +1,12 @@
 // TradePage — веб-платформа демо-торговли: инструменты, свечной график с инструментами анализа, заявки по рынку
 // и по цене, позиции, заявки и история, плашка волатильности, разбор движения за 7 дней и новости.
+// На графике: закрыть позицию, поставить, перетащить и убрать стоп-лосс и тейк-профит, снять заявку.
+// Таймфрейм и вид графика запоминаются; цвета графика и тема — в панели «🎨 Цвета».
 // Счета живут на сервере: стопы и заявки срабатывают, даже когда сайт закрыт. Адрес: #/trade/<символ>.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { INSTRUMENTS, STOP_OUT, accountState, instrumentFor, liquidationPrice, quote } from '../lib/demoTrading.js';
-import { TIMEFRAMES, fetchCandles, withLive, withLiveOhlc } from '../lib/livePrices.js';
+import { INSTRUMENTS, ORDER_TYPES, STOP_OUT, accountState, instrumentFor, liquidationPrice, positionPnl, quote } from '../lib/demoTrading.js';
+import { TIMEFRAMES, fetchCandles, tfInfo, withLive, withLiveOhlc } from '../lib/livePrices.js';
 import { volatility } from '../lib/volatility.js';
 import { analyze7d } from '../lib/coinAnalysis.js';
 import { computeIndicators, pivotLevels } from '../lib/indicators.js';
@@ -14,14 +16,22 @@ import { useDemo, useLivePrices, useTriggerWatch } from '../hooks/useDemo.js';
 import { useLoad } from '../hooks/useLoad.js';
 import PriceChart from '../components/PriceChart.jsx';
 import ChartTools from '../components/ChartTools.jsx';
+import ChartColors from '../components/ChartColors.jsx';
 import CoinAnalysis from '../components/CoinAnalysis.jsx';
 import NewsBox from '../components/NewsBox.jsx';
 import OrderForm from '../components/trade/OrderForm.jsx';
 import VolatilityBadge from '../components/trade/VolatilityBadge.jsx';
-import { History, Notes, Orders, Positions } from '../components/trade/TradeTables.jsx';
+import { History, Notes, Orders, Positions, SymPositions } from '../components/trade/TradeTables.jsx';
 import { NewAccountForm, priceText, spreadText, usd } from '../components/DemoSettings.jsx';
 
 const SYMS = INSTRUMENTS.map((i) => i.sym);
+const TF_KEY = 'cm_trade_tf';
+const VIEW_KEY = 'cm_trade_view';
+const readLS = (k, def) => { try { return localStorage.getItem(k) || def; } catch { return def; } };
+const writeLS = (k, v) => { try { localStorage.setItem(k, v); } catch { /* не страшно */ } };
+// уровни дня (пивоты) и поддержка/сопротивление недели имеют смысл на внутридневных свечах
+const INTRADAY = ['1m', '5m', '1h', '4h'];
+const WEEK_TF = ['1h', '4h'];
 const changePct = (p) => (p?.open ? (p.price / p.open - 1) * 100 : null);
 const pctText = (v) => (v == null ? '—' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2).replace('.', ',')}%`);
 
@@ -62,17 +72,21 @@ export default function TradePage() {
   const { mids } = live;
   useTriggerWatch(acc, mids, demo.refresh);
 
-  const [tf, setTf] = useState('1h');
+  const [tf, setTfState] = useState(() => tfInfo(readLS(TF_KEY, '5m')).key);
+  const setTf = (v) => { setTfState(v); writeLS(TF_KEY, v); };
   const [tab, setTab] = useState('pos');
-  const [candlesOn, setCandlesOn] = useState(true);
+  const [candlesOn, setCandlesState] = useState(() => readLS(VIEW_KEY, 'candles') !== 'line');
+  const setCandlesOn = (v) => { setCandlesState(v); writeLS(VIEW_KEY, v ? 'candles' : 'line'); };
+  const [colorsOpen, setColorsOpen] = useState(false);
   const [reload, setReload] = useState(0);
   // свечи обновляем раз в минуту, живая цена двигает последнюю свечу
   useEffect(() => { const id = setInterval(() => setReload((n) => n + 1), 60000); return () => clearInterval(id); }, []);
-  const candles = useLoad(({ signal }) => fetchCandles(sym, tf, { signal }), [sym, tf, reload]);
+  // мелкие свечи — каждую минуту, крупные — раз в 5 минут
+  const tfReload = tf === '1m' || tf === '5m' ? reload : Math.floor(reload / 5);
+  const candles = useLoad(({ signal }) => fetchCandles(sym, tf, { signal }), [sym, tf, tfReload]);
   // неделя часовыми свечами: волатильность, разбор движения, поддержка/сопротивление, пивоты
   const weekReload = Math.floor(reload / 5);
-  const week = useLoad(({ signal }) => fetchCandles(sym, '7d', { signal }), [sym, weekReload]);
-  const tfInfo = TIMEFRAMES.find((t) => t.key === tf);
+  const week = useLoad(({ signal }) => fetchCandles(sym, '1h', { signal }), [sym, weekReload]);
   const price = mids[sym];
   const points = candles.data ? withLive(candles.data.points, candles.data.step, price) : null;
   const ohlc = candles.data && candlesOn ? withLiveOhlc(candles.data.ohlc, candles.data.step, price) : null;
@@ -113,7 +127,7 @@ export default function TradePage() {
   const analysis = useMemo(() => (week.data
     ? analyze7d(week.data.points, { volume: weekVolume(week.data.ohlc), userLevels: levels.map((l) => l.price), fmt: (v) => `$${priceText(v)}` })
     : null), [week.data, levels]);
-  const pivots = useMemo(() => (week.data && tools.pivots.on && tf !== '7d' && tf !== '30d' ? pivotLevels(week.data.ohlc) : null), [week.data, tools.pivots.on, tf]);
+  const pivots = useMemo(() => (week.data && tools.pivots.on && INTRADAY.includes(tf) ? pivotLevels(week.data.ohlc) : null), [week.data, tools.pivots.on, tf]);
 
   const pick = (s) => navigate(`/trade/${s}`);
   const run = (fn) => demo.act(fn);
@@ -150,17 +164,70 @@ export default function TradePage() {
     );
   }
 
+  // ---------- сделки на графике ----------
   const marks = [];
   for (const p of acc.positions.filter((x) => x.sym === sym)) {
-    const short = p.side === 'buy' ? 'покупка' : 'продажа';
-    marks.push({ key: `${p.id}e`, price: p.entry, kind: p.side, label: `${short} ${p.leverage}×` });
-    if (p.sl != null) marks.push({ key: `${p.id}s`, price: p.sl, kind: 'sl', label: 'стоп-лосс' });
-    if (p.tp != null) marks.push({ key: `${p.id}t`, price: p.tp, kind: 'tp', label: 'тейк-профит' });
+    const short = p.side === 'buy' ? 'Покупка' : 'Продажа';
+    const pnl = price ? positionPnl(p, price, acc.spread) : null;
+    const at = (v) => usd(positionPnl(p, v, acc.spread), { sign: true });
+    marks.push({
+      key: `${p.id}e`, pos: p.id, role: 'entry', price: p.entry, kind: p.side, label: `${short.toLowerCase()} ${p.leverage}×`,
+      pill: { text: `${short} ${p.leverage}× · ${pnl == null ? '…' : usd(pnl, { sign: true })}`, tone: pnl == null ? '' : pnl >= 0 ? 'up' : 'down' },
+      actions: [
+        ...(p.sl == null ? [{ id: 'sl', label: '+ SL', title: 'Поставить стоп-лосс' }] : []),
+        ...(p.tp == null ? [{ id: 'tp', label: '+ TP', title: 'Поставить тейк-профит' }] : []),
+        { id: 'close', label: '✕', title: `Закрыть позицию ${sym} (${short.toLowerCase()} ${p.leverage}×)`, confirm: 'Закрыть?' },
+      ],
+    });
+    if (p.sl != null) {
+      marks.push({
+        key: `${p.id}s`, pos: p.id, role: 'sl', price: p.sl, kind: 'sl', label: 'стоп-лосс', drag: true,
+        pill: { text: `SL · ${at(p.sl)}` }, textAt: (v) => `SL ${priceText(v)} · ${at(v)}`,
+        actions: [{ id: 'rm', label: '✕', title: 'Убрать стоп-лосс' }],
+      });
+    }
+    if (p.tp != null) {
+      marks.push({
+        key: `${p.id}t`, pos: p.id, role: 'tp', price: p.tp, kind: 'tp', label: 'тейк-профит', drag: true,
+        pill: { text: `TP · ${at(p.tp)}` }, textAt: (v) => `TP ${priceText(v)} · ${at(v)}`,
+        actions: [{ id: 'rm', label: '✕', title: 'Убрать тейк-профит' }],
+      });
+    }
     const liq = liquidationPrice(acc, p.id, mids);
     if (liq) marks.push({ key: `${p.id}l`, price: liq, kind: 'liq', label: 'стоп-аут' });
   }
   for (const o of acc.orders.filter((x) => x.sym === sym)) {
-    marks.push({ key: `${o.id}o`, price: o.price, kind: 'order', label: `заявка: ${o.side === 'buy' ? 'покупка' : 'продажа'}` });
+    marks.push({
+      key: `${o.id}o`, order: o.id, price: o.price, kind: 'order', label: 'заявка',
+      pill: { text: `${ORDER_TYPES[`${o.side}-${o.type}`] || 'Заявка'} ${o.leverage}× · ${usd(o.margin)}` },
+      actions: [{ id: 'cancel', label: '✕', title: `Снять заявку ${sym} по ${priceText(o.price)}`, confirm: 'Снять?' }],
+    });
+  }
+
+  // стоп по кнопке «+ SL / + TP»: на видимом участке графика, потом его можно перетащить
+  function defaultStop(p, role) {
+    const mid = mids[p.sym];
+    const k = candles.data?.ohlc || [];
+    const range = k.length ? Math.max(...k.map((c) => c.h)) - Math.min(...k.map((c) => c.l)) : mid * 0.02;
+    const dist = Math.min(mid * 0.02, range * 0.3) * (role === 'tp' ? 2 : 1);
+    const dir = p.side === 'buy' ? 1 : -1;
+    return roundPrice(role === 'sl' ? mid - dir * dist : mid + dir * dist);
+  }
+  function onMarkAction(m, id) {
+    if (id === 'cancel') return safe((api) => api.cancel(acc.id, m.order));
+    const p = acc.positions.find((x) => x.id === m.pos);
+    if (!p) return undefined;
+    if (id === 'close') return safe((api) => api.close(acc.id, p.id));
+    if (id === 'sl') return safe((api) => api.stops(acc.id, p.id, defaultStop(p, 'sl'), p.tp));
+    if (id === 'tp') return safe((api) => api.stops(acc.id, p.id, p.sl, defaultStop(p, 'tp')));
+    if (id === 'rm') return safe((api) => api.stops(acc.id, p.id, m.role === 'sl' ? null : p.sl, m.role === 'tp' ? null : p.tp));
+    return undefined;
+  }
+  function onMarkMove(m, v) {
+    const p = acc.positions.find((x) => x.id === m.pos);
+    if (!p) return undefined;
+    const r = roundPrice(v);
+    return safe((api) => api.stops(acc.id, p.id, m.role === 'sl' ? r : p.sl, m.role === 'tp' ? r : p.tp));
   }
   if (pivots) {
     for (const k of ['R2', 'R1', 'P', 'S1', 'S2']) marks.push({ key: `pv${k}`, price: pivots[k], kind: 'pivot', label: k });
@@ -191,6 +258,7 @@ export default function TradePage() {
       {actErr && <p className="status err" role="alert">{actErr}</p>}
 
       <div className="trade-grid">
+        <div className="inst-wrap">
         <nav className="instruments" aria-label="Инструменты">
           {INSTRUMENTS.map((i) => {
             const p = live.prices[i.sym];
@@ -206,6 +274,7 @@ export default function TradePage() {
             );
           })}
         </nav>
+        </div>
 
         <section className="chart-card trade-chart" aria-label={`График ${sym}`}>
           <div className="chart-bar">
@@ -215,9 +284,9 @@ export default function TradePage() {
               <span className={changePct(cur) >= 0 ? 'up' : 'down'}>{pctText(changePct(cur))} за 24 ч</span>
               {q && <span className="mute small">продажа {priceText(q.bid)} · покупка {priceText(q.ask)}</span>}
             </div>
-            <span className="tabs" role="group" aria-label="Период">
+            <span className="tabs" role="group" aria-label="Таймфрейм">
               {TIMEFRAMES.map((t) => (
-                <button key={t.key} className={tf === t.key ? 'on' : ''} aria-pressed={tf === t.key} onClick={() => setTf(t.key)}>{t.label}</button>
+                <button key={t.key} className={tf === t.key ? 'on' : ''} aria-pressed={tf === t.key} title={t.title} onClick={() => setTf(t.key)}>{t.label}</button>
               ))}
             </span>
             <span className="tabs" role="group" aria-label="Вид графика">
@@ -231,6 +300,9 @@ export default function TradePage() {
               onClick={() => { setToolsOpen((v) => !v); if (toolsOpen) setMode(null); }}
             >
               📐 Инструменты анализа{activeCount(tools) > 0 && <span className="tools-count">{activeCount(tools)}</span>}
+            </button>
+            <button className={`tools-btn colors-btn${colorsOpen ? ' primary' : ''}`} aria-expanded={colorsOpen} aria-controls="chart-colors" onClick={() => setColorsOpen((v) => !v)}>
+              🎨 Цвета
             </button>
           </div>
 
@@ -248,11 +320,13 @@ export default function TradePage() {
             <PriceChart
               points={points}
               ohlc={ohlc}
-              days={tfInfo.days}
+              fill
               fmt={(v) => `$${priceText(v)}`}
               marks={marks}
+              onMarkAction={onMarkAction}
+              onMarkMove={onMarkMove}
               levels={levels}
-              autoLevels={tools.sr.on && tf === '7d' && analysis ? analysis.levels : null}
+              autoLevels={tools.sr.on && WEEK_TF.includes(tf) && analysis ? analysis.levels : null}
               ind={ind}
               mode={mode}
               onAdd={(p) => { addLevel(p); setMode(null); }}
@@ -266,6 +340,7 @@ export default function TradePage() {
             <div className="chart-skel" aria-busy="true">Загружаем график…</div>
           )}
 
+          {colorsOpen && <ChartColors />}
           {toolsOpen && (
             <ChartTools
               tools={tools}
@@ -278,7 +353,7 @@ export default function TradePage() {
               canDraw={!!points}
               fibManual={fibManual}
               onFibClear={() => { updateFib(null); if (mode === 'fib') setMode(null); }}
-              srAvailable={tf === '7d'}
+              srAvailable={WEEK_TF.includes(tf)}
               pivotsAvailable
             />
           )}
@@ -298,18 +373,22 @@ export default function TradePage() {
           )}
           <p className="mute small">
             Цены {live.src ? `${live.src}, ` : ''}обновляются каждые 3 секунды{candles.data ? `, свечи — ${candles.data.src}` : ''}. Сделки демо: деньги ненастоящие.
-            {tools.sr.on && tf !== '7d' ? ' Поддержка и сопротивление видны на периоде «7 д».' : ''}
-            {tools.pivots.on && (tf === '7d' || tf === '30d') ? ' Пивоты — уровни одного дня, они видны на периодах до 24 ч.' : ''}
+            {' '}Позицию можно закрыть кнопкой ✕ на графике, стоп-лосс и тейк-профит — поставить кнопками «+ SL» и «+ TP» и перетащить мышью.
+            {tools.sr.on && !WEEK_TF.includes(tf) ? ' Поддержка и сопротивление видны на свечах «1 ч» и «4 ч».' : ''}
+            {tools.pivots.on && !INTRADAY.includes(tf) ? ' Пивоты — уровни одного дня, они видны на свечах до 4 ч.' : ''}
           </p>
         </section>
 
-        <OrderForm
-          acc={acc}
-          sym={sym}
-          mids={mids}
-          suggestLev={vol?.maxLev ?? null}
-          onSubmit={(op, order) => run((api) => api[op](acc.id, order))}
-        />
+        <div className="trade-side">
+          <OrderForm
+            acc={acc}
+            sym={sym}
+            mids={mids}
+            suggestLev={vol?.maxLev ?? null}
+            onSubmit={(op, order) => run((api) => api[op](acc.id, order))}
+          />
+          <SymPositions acc={acc} sym={sym} mids={mids} onClose={(id) => safe((api) => api.close(acc.id, id))} />
+        </div>
       </div>
 
       <section className="trade-bottom">

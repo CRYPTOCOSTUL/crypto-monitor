@@ -1,5 +1,26 @@
-// NavBar — разделы сайта. «Торговать» выделена: это вход в демо-платформу.
+// NavBar — разделы сайта. «Торговать» выделена: это вход в демо-платформу. Справа — переключатель темы.
 import { NavLink } from 'react-router-dom';
+import { THEMES, setTheme } from '../lib/theme.js';
+import { useTheme } from '../hooks/useTheme.js';
+
+const ICON = { auto: '🌓', light: '☀️', dark: '🌙' };
+
+export function ThemeToggle() {
+  const { choice } = useTheme();
+  const i = THEMES.findIndex((t) => t.key === choice);
+  const next = THEMES[(i + 1) % THEMES.length];
+  return (
+    <button
+      type="button"
+      className="theme-btn"
+      onClick={() => setTheme(next.key)}
+      aria-label={`Тема: ${THEMES[i].label}. Переключить на «${next.label}»`}
+      title={`Тема: ${THEMES[i].label}`}
+    >
+      {ICON[choice]}
+    </button>
+  );
+}
 
 export default function NavBar() {
   return (
@@ -14,6 +35,7 @@ export default function NavBar() {
       <NavLink to="/portfolio" className={({ isActive }) => (isActive ? 'on' : undefined)}>Мои токены</NavLink>
       <NavLink to="/account" className={({ isActive }) => (isActive ? 'on' : undefined)}>Личный кабинет</NavLink>
       <NavLink to="/trade" className={({ isActive }) => `trade-link${isActive ? ' on' : ''}`}>Торговать</NavLink>
+      <ThemeToggle />
     </nav>
   );
 }

@@ -56,13 +56,41 @@ export function Positions({ acc, mids, onClose, onStops, onPick }) {
                   )}
                 </td>
                 <td>{liq ? priceText(liq) : '—'}</td>
-                <td><button onClick={() => onClose(p.id)} disabled={!mid}>Закрыть</button></td>
+                <td>
+                  <button className={`close-btn ${pnl >= 0 ? 'up' : 'down'}`} onClick={() => onClose(p.id)} disabled={!mid} aria-label={`Закрыть позицию ${p.sym}`}>
+                    Закрыть {mid ? usd(pnl, { sign: true }) : ''}
+                  </button>
+                </td>
               </tr>
             );
           })}
         </tbody>
       </table>
     </div>
+  );
+}
+
+// Позиции по выбранной монете — под формой сделки: закрыть в одно нажатие
+export function SymPositions({ acc, sym, mids, onClose }) {
+  const list = acc.positions.filter((p) => p.sym === sym);
+  if (!list.length) return null;
+  const mid = mids[sym];
+  return (
+    <section className="sym-pos" aria-label={`Открытые позиции ${sym}`}>
+      <h3>Открыто по {sym}</h3>
+      {list.map((p) => {
+        const pnl = mid ? positionPnl(p, mid, acc.spread) : null;
+        const tone = pnl == null ? '' : pnl >= 0 ? 'up' : 'down';
+        const side = p.side === 'buy' ? 'Покупка' : 'Продажа';
+        return (
+          <div className="sym-pos-row" key={p.id}>
+            <span><b className={p.side === 'buy' ? 'up' : 'down'}>{side} {p.leverage}×</b> · залог {usd(p.margin)}</span>
+            <button className={tone} onClick={() => onClose(p.id)} disabled={!mid} aria-label={`Закрыть ${side.toLowerCase()} ${sym} ${p.leverage}×`}>Закрыть</button>
+            <span className={tone}>{pnl == null ? '…' : `${usd(pnl, { sign: true })} (${pctText((pnl / p.margin) * 100)})`}</span>
+          </div>
+        );
+      })}
+    </section>
   );
 }
 
