@@ -210,7 +210,63 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .pc-cross circle.up{fill:var(--up)}.pc-cross circle.down{fill:var(--down)}
 .pc-tip{position:absolute;top:6px;width:160px;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:13px;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px rgba(0,0,0,.08)}
 .pc-tip-t{display:block;color:var(--mute);font-size:12px}
-.level-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}
+.pc-plot{position:relative}
+/* индикаторы: цвета средних — свои, хорошо видны и в светлой, и в тёмной теме */
+.pc{--ma0:#e08a00;--ma1:#8b5cf6;--ma2:#0aa5b8;--bb:#7d8b99;--fib:#b07a00}
+.pc-ma{fill:none;stroke-width:1.5}
+.pc-ma.c0{stroke:var(--ma0)}.pc-ma.c1{stroke:var(--ma1)}.pc-ma.c2{stroke:var(--ma2)}
+.pc-bb path{fill:none;stroke:var(--bb);stroke-width:1;opacity:.8}
+.pc-bb .band{fill:var(--bb);stroke:none;opacity:.1}
+.pc-bb .mid{stroke-dasharray:4 3;opacity:.6}
+.pc-fib line{stroke:var(--fib);stroke-width:1;opacity:.7}
+.pc-fib line.key{stroke-width:1.6;opacity:1}
+.pc-fib line.trend{stroke-dasharray:4 4;opacity:.6}
+.pc-fib rect.fb0{fill:var(--fib);opacity:.06}.pc-fib rect.fb1{fill:var(--fib);opacity:.12}
+.pc-fib text{fill:var(--fib);font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.pc-ext circle{stroke:var(--surface);stroke-width:1.5}
+.pc-ext .hi circle{fill:var(--up)}.pc-ext .lo circle{fill:var(--down)}
+.pc-ext text{font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.pc-ext .hi text{fill:var(--up)}.pc-ext .lo text{fill:var(--down)}
+.pc-pane .pane-bg{fill:none;stroke:var(--line)}
+.pc-pane .bound{stroke:var(--mute);stroke-dasharray:3 3;stroke-width:1;opacity:.6}
+.pc-pane .ind{fill:none;stroke:var(--accent);stroke-width:1.5}
+.pc-pane .sig{fill:none;stroke:var(--ma0);stroke-width:1.3}
+.pc-pane .pane-label{fill:var(--ink);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.pc-rsi .zone{fill:var(--accent);opacity:.07}
+.pc-macd .hist{fill:none;opacity:.55}
+.pc-macd .hist.up{stroke:var(--up)}.pc-macd .hist.down{stroke:var(--down)}
+.pc-preview circle{fill:var(--accent)}
+.pc-ruler rect{opacity:.14}.pc-ruler line{stroke-width:1.5;stroke-dasharray:4 3}
+.pc-ruler.up rect{fill:var(--up)}.pc-ruler.up line{stroke:var(--up)}.pc-ruler.up text{fill:var(--up)}
+.pc-ruler.down rect{fill:var(--down)}.pc-ruler.down line{stroke:var(--down)}.pc-ruler.down text{fill:var(--down)}
+.pc-ruler text{font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;paint-order:stroke;stroke:var(--surface);stroke-width:3px}
+.pc-legend{list-style:none;margin:0 0 4px;padding:0;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;font-variant-numeric:tabular-nums;min-height:17px}
+.pc-legend li{display:inline-flex;align-items:center;gap:5px}
+.pc-legend li.dim{color:var(--mute)}
+.swatch{display:inline-block;width:14px;height:3px;border-radius:2px;background:var(--mute);flex:none}
+.swatch.c0{background:var(--ma0,#e08a00)}.swatch.c1{background:var(--ma1,#8b5cf6)}.swatch.c2{background:var(--ma2,#0aa5b8)}
+.swatch.bb{background:var(--bb,#7d8b99)}.swatch.fib{background:var(--fib,#b07a00)}
+/* панель «Инструменты анализа» */
+.chart-bar .tools-btn{margin-left:auto;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;font-size:13px}
+.tools-count{background:var(--accent);color:#fff;border-radius:9px;font-size:11px;line-height:16px;min-width:16px;padding:0 5px;text-align:center}
+.tools-btn.primary .tools-count{background:#fff;color:var(--accent)}
+.mode-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:0 0 6px;padding:6px 10px;border-radius:6px;background:color-mix(in srgb,var(--accent) 10%,transparent);font-size:13px}
+.tools-panel{--ma0:#e08a00;--ma1:#8b5cf6;--ma2:#0aa5b8;margin-top:12px;border-top:1px solid var(--line);padding-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:14px 20px}
+.tools-group h3{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:0 0 8px}
+.tool{padding:8px 0;border-bottom:1px solid var(--line)}
+.tool:last-child{border-bottom:0}
+.tool-head{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:14px}
+.tool-head input{flex:none;min-width:0;width:auto;margin:0}
+.tool-hint{margin:3px 0 0;color:var(--mute);font-size:12px}
+.tool-params{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px;margin-top:8px}
+.tool-params .tabs{display:flex;flex-wrap:wrap;gap:4px}
+.tool-params .tabs button,.tool-params>button{padding:5px 10px;font-size:13px}
+.num-field{display:grid;gap:2px;font-size:12px;color:var(--mute)}
+.num-field input{width:72px;flex:none;padding:5px 8px;font-variant-numeric:tabular-nums}
+.ma-line{display:flex;align-items:flex-end;gap:8px;width:100%}
+.ma-line .check{padding-bottom:7px}
+.ma-line select{padding:5px 8px}
+.tools-foot{grid-column:1/-1;margin:0;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline}
 .level-form{display:flex;gap:6px}
 .level-form input{width:140px;flex:none}
 .check{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--mute);cursor:pointer}

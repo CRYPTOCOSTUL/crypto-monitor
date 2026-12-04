@@ -6,12 +6,15 @@ import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { RANGES, fetchCoinDetails, fetchPriceSeries } from '../lib/coinApi.js';
 import { analyze7d } from '../lib/coinAnalysis.js';
 import { MAX_LEVELS, loadLevels, newLevel, parsePrice, roundPrice, saveLevels } from '../lib/priceLevels.js';
+import { activeCount, loadFib, loadTools, saveFib, saveTools } from '../lib/chartTools.js';
+import { computeIndicators } from '../lib/indicators.js';
 import { big, money, pct } from '../lib/format.js';
 import { loadCur, loadFavs, saveCur, saveFavs } from '../lib/storage.js';
 import { chainLabel } from '../lib/chains.js';
 import { shortAddr } from '../lib/checkFormat.js';
 import { useLoad } from '../hooks/useLoad.js';
 import PriceChart from '../components/PriceChart.jsx';
+import ChartTools from '../components/ChartTools.jsx';
 import CoinAnalysis from '../components/CoinAnalysis.jsx';
 import TokenCheckResult from '../components/TokenCheckResult.jsx';
 import WhatIfCalc from '../components/WhatIfCalc.jsx';
@@ -47,8 +50,11 @@ function CoinView({ id }) {
   const [favs, setFavs] = useState(loadFavs);
   const [openCheck, setOpenCheck] = useState(null); // сеть токена, проверка которого раскрыта
   const lists = useCheckLists();
-  const [addMode, setAddMode] = useState(false);
-  const [showAuto, setShowAuto] = useState(true);
+  const [mode, setMode] = useState(null); // режим рисования на графике: level | fib | ruler
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [tools, setToolsState] = useState(loadTools);
+  const setTools = (next) => { setToolsState(next); saveTools(next); };
+  const cancelMode = useCallback(() => setMode(null), []);
   const [levelText, setLevelText] = useState('');
   const [levelErr, setLevelErr] = useState('');
 
@@ -66,6 +72,15 @@ function CoinView({ id }) {
   const [levels, setLevels] = useState(() => loadLevels(id, chartCur));
   useEffect(() => { setLevels(loadLevels(id, chartCur)); }, [id, chartCur]);
   const updateLevels = (next) => { setLevels(next); saveLevels(id, chartCur, next); };
+
+  const [fibManual, setFibManual] = useState(() => loadFib(id, chartCur));
+  useEffect(() => { setFibManual(loadFib(id, chartCur)); }, [id, chartCur]);
+  const updateFib = (f) => { setFibManual(f); saveFib(id, chartCur, f); };
+
+  const ind = useMemo(
+    () => (series.data ? computeIndicators(series.data.points, tools, fibManual) : null),
+    [series.data, tools, fibManual],
+  );
 
   const analysis = useMemo(
     () => (week.data ? analyze7d(week.data.points, { volume: week.data.volume, userLevels: weekCur === chartCur ? levels.map((l) => l.price) : [], fmt: fmtWeek }) : null),
@@ -142,7 +157,25 @@ function CoinView({ id }) {
             ))}
           </span>
           {series.status === 'loading' && series.data && <span className="mute small">обновляем…</span>}
+          <button
+            className={`tools-btn${toolsOpen ? ' primary' : ''}`}
+            aria-expanded={toolsOpen}
+            aria-controls="chart-tools"
+            onClick={() => { setToolsOpen((v) => !v); if (toolsOpen) setMode(null); }}
+          >
+            📐 Инструменты анализа{activeCount(tools) > 0 && <span className="tools-count">{activeCount(tools)}</span>}
+          </button>
         </div>
+
+        {mode && series.data && (
+          <p className="mode-bar" role="status">
+            {mode === 'level' ? 'Кликните по графику, чтобы поставить уровень.'
+              : mode === 'fib' ? 'Фибоначчи: кликните по началу движения, затем по его концу.'
+              : 'Линейка: зажмите и протяните по графику.'}
+            <button className="link" onClick={cancelMode}>{mode === 'ruler' ? 'Готово' : 'Отмена'}</button>
+            <span className="mute small">Esc — выйти</span>
+          </p>
+        )}
 
         {series.data ? (
           <PriceChart
@@ -150,10 +183,13 @@ function CoinView({ id }) {
             days={days}
             fmt={fmtChart}
             levels={levels}
-            autoLevels={showAuto && days === 7 && analysis ? analysis.levels : null}
-            addMode={addMode}
-            onAdd={(p) => { addLevel(p); setAddMode(false); }}
+            autoLevels={tools.sr.on && days === 7 && analysis ? analysis.levels : null}
+            ind={ind}
+            mode={mode}
+            onAdd={(p) => { addLevel(p); setMode(null); }}
             onMove={moveLevel}
+            onFib={(f) => { updateFib(f); setMode(null); }}
+            onCancel={cancelMode}
           />
         ) : series.status === 'error' ? (
           <div className="chart-empty">
@@ -164,18 +200,21 @@ function CoinView({ id }) {
           <div className="chart-empty"><div className="sk" style={{ height: 280 }} /></div>
         )}
 
-        <div className="level-tools">
-          <button className={addMode ? 'primary' : ''} aria-pressed={addMode} onClick={() => setAddMode((v) => !v)} disabled={!series.data}>
-            {addMode ? 'Кликните по графику…' : '＋ Уровень на графике'}
-          </button>
-          <form className="level-form" onSubmit={submitLevel}>
-            <input value={levelText} onChange={(e) => setLevelText(e.target.value)} placeholder="Цена уровня" aria-label="Цена уровня" inputMode="decimal" />
-            <button type="submit">Добавить</button>
-          </form>
-          <label className="check">
-            <input type="checkbox" checked={showAuto} onChange={(e) => setShowAuto(e.target.checked)} /> Поддержка и сопротивление
-          </label>
-        </div>
+        {toolsOpen && (
+          <ChartTools
+            tools={tools}
+            onChange={setTools}
+            mode={mode}
+            setMode={setMode}
+            levelText={levelText}
+            setLevelText={setLevelText}
+            onSubmitLevel={submitLevel}
+            canDraw={!!series.data}
+            fibManual={fibManual}
+            onFibClear={() => { updateFib(null); if (mode === 'fib') setMode(null); }}
+            srAvailable={days === 7}
+          />
+        )}
         {levelErr && <p className="status err">{levelErr}</p>}
 
         {levels.length > 0 && (
@@ -193,8 +232,8 @@ function CoinView({ id }) {
         )}
         <p className="cats-note">
           {series.data ? `График: ${series.data.src}${chartCur !== cur ? ` · пара к USDT, цены в долларах` : ''}. ` : ''}
-          Уровни сохраняются в этом браузере; на графике их можно перетаскивать.
-          {days !== 7 && showAuto ? ' Поддержка и сопротивление считаются по 7 дням и видны на периоде «7 д».' : ''}
+          Уровни и настройки инструментов сохраняются в этом браузере; уровни на графике можно перетаскивать.
+          {days !== 7 && tools.sr.on ? ' Поддержка и сопротивление считаются по 7 дням и видны на периоде «7 д».' : ''}
         </p>
       </section>
 
