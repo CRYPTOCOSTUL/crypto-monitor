@@ -5,6 +5,8 @@
     "sellTaxCritical": 30,
     "establishedLiquidityUsd": 5000000,
     "establishedPairDays": 365,
+    "establishedHugeLiquidityUsd": 50000000,
+    "establishedHugePairDays": 90,
     "establishedMaxTax": 5,
     "establishedMinHolders": 10000,
     "manyLpHolders": 50,

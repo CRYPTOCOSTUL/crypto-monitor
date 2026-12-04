@@ -11,6 +11,7 @@ import { computeIndicators } from '../lib/indicators.js';
 import { big, money, pct } from '../lib/format.js';
 import { loadCur, loadFavs, saveCur, saveFavs } from '../lib/storage.js';
 import { chainLabel } from '../lib/chains.js';
+import { nativeFor } from '../lib/nativeCoins.js';
 import { shortAddr } from '../lib/checkFormat.js';
 import { useLoad } from '../hooks/useLoad.js';
 import PriceChart from '../components/PriceChart.jsx';
@@ -124,7 +125,12 @@ function CoinView({ id }) {
 
   const lastPrice = series.data ? series.data.points[series.data.points.length - 1][1] : null;
   // Токены монеты в сетях, которые умеет проверять воркер (по одному адресу на сеть)
-  const checkable = (d?.platforms || []).filter((p, i, all) => p.chain && all.findIndex((x) => x.chain === p.chain) === i);
+  const contracts = (d?.platforms || []).filter((p, i, all) => p.chain && all.findIndex((x) => x.chain === p.chain) === i);
+  // У основной монеты сети (BTC, ETH …) контракта нет — показываем её обёрнутые версии (WBTC, WETH …)
+  const native = nativeFor(id);
+  const wrapped = !contracts.length && native ? native.wrapped : null;
+  const checkable = wrapped || contracts;
+  const otherChains = [...new Set((d?.platforms || []).filter((p) => !p.chain).map((p) => p.platform))];
 
   return (
     <article className="coin-page">
@@ -231,7 +237,7 @@ function CoinView({ id }) {
           </ul>
         )}
         <p className="cats-note">
-          {series.data ? `График: ${series.data.src}${chartCur !== cur ? ` · пара к USDT, цены в долларах` : ''}. ` : ''}
+          {series.data ? `График: ${series.data.src}${chartCur !== cur ? ` · цены в долларах: пары в ${cur.toUpperCase()} у источника нет` : ''}. ` : ''}
           Уровни и настройки инструментов сохраняются в этом браузере; уровни на графике можно перетаскивать.
           {days !== 7 && tools.sr.on ? ' Поддержка и сопротивление считаются по 7 дням и видны на периоде «7 д».' : ''}
         </p>
@@ -301,17 +307,28 @@ function CoinView({ id }) {
             {d.links.reddit && <li><a href={d.links.reddit} target="_blank" rel="noopener noreferrer">Reddit</a></li>}
             {d.links.github && <li><a href={d.links.github} target="_blank" rel="noopener noreferrer">GitHub</a></li>}
           </ul>
+          <h3>Токены монеты</h3>
+          {wrapped ? (
+            <p className="mute small">
+              У {name} нет контракта: это основная монета своей сети, и проверять саму её нечего. На децентрализованных биржах
+              её покупают в «обёрнутом» виде — это отдельные токены с той же ценой. Проверьте тот, который собираетесь купить.
+            </p>
+          ) : checkable.length > 0 ? (
+            <p className="mute small">Адреса контрактов в разных сетях. Проверка покажет риск прямо здесь.</p>
+          ) : otherChains.length > 0 ? (
+            <p className="mute small">Контракты {sym} есть только в сетях, которые мы пока не проверяем: {otherChains.slice(0, 6).join(', ')}.</p>
+          ) : (
+            <p className="mute small">У {name} нет контракта: это основная монета своей сети, проверять нечего. Проверка работает для токенов в сетях Ethereum, BNB Chain, Base, Arbitrum, Polygon, Optimism, Avalanche и Solana.</p>
+          )}
           {checkable.length > 0 && (
             <>
-              <h3>Токены монеты</h3>
-              <p className="mute small">Адреса контрактов в разных сетях. Проверка покажет риск прямо здесь.</p>
               <ul className="contracts">
                 {checkable.map((p) => {
                   const open = openCheck === p.chain;
                   return (
                     <li key={p.chain} className={open ? 'open' : undefined}>
                       <div className="contract-row">
-                        <span className="contract-chain">{chainLabel(p.chain)}</span>
+                        <span className="contract-chain">{p.symbol ? <><b>{p.symbol}</b> · </> : null}{chainLabel(p.chain)}</span>
                         <span className="mono" title={p.address}>{shortAddr(p.address)}</span>
                         <button
                           className={open ? '' : 'primary'}
@@ -335,8 +352,11 @@ function CoinView({ id }) {
       {checkable.length > 0 && (
         <section className="coin-section" aria-label="Что если вложить">
           <h2>Что если вложить</h2>
-          <p className="mute small">Сколько вы реально получите и вернёте, если купить {sym} на DEX: с налогами токена и сдвигом цены в пуле.</p>
-          <WhatIfCalc key={id} tokens={checkable.map((p) => ({ chain: p.chain, address: p.address }))} />
+          <p className="mute small">
+            Сколько вы реально получите и вернёте, если купить {wrapped ? `${sym} на DEX в обёрнутом виде (${[...new Set(wrapped.map((w) => w.symbol))].join(', ')})` : `${sym} на DEX`}:
+            с налогами токена и сдвигом цены в пуле.
+          </p>
+          <WhatIfCalc key={id} tokens={checkable.map((p) => ({ chain: p.chain, address: p.address, symbol: p.symbol }))} />
         </section>
       )}
       {details.status === 'error' && !d && (

@@ -4,11 +4,17 @@ import { money, big, pct } from '../lib/format.js';
 import Sparkline from './Sparkline.jsx';
 import { Link, useNavigate } from 'react-router-dom';
 import { contractFor } from '../lib/coinRisk.js';
+import { nativeFor } from '../lib/nativeCoins.js';
 import { LEVELS } from '../lib/checkFormat.js';
 
 function RiskCell({ coin, risk }) {
   const c = contractFor(coin.symbol);
-  if (!c) return <span className="risk-na" title="Основная монета сети: у неё нет контракта, проверять нечего">—</span>;
+  if (!c) {
+    const title = nativeFor(coin.id) || !coin.id
+      ? 'Основная монета сети: у неё нет контракта, проверять нечего. Обёрнутые версии можно проверить на странице монеты'
+      : 'Светофор — только у крупных токенов-контрактов из нашего списка. Откройте монету: там видно, есть ли у неё токены для проверки';
+    return <span className="risk-na" title={title}>—</span>;
+  }
   if (!risk) return <span className="risk-na" title="Проверяем…">…</span>;
   const info = LEVELS[risk.l] || LEVELS.unknown;
   return <Link to={`/check/${c.chain}/${c.address}`} title={`${info.label}, оценка ${risk.s} из 100`} aria-label={`Риск: ${info.label}`}>{info.emoji}</Link>;

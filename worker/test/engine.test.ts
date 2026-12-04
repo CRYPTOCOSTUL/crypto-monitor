@@ -297,3 +297,18 @@ describe('сохранённые рыночные данные', () => {
     } finally { (globalThis as any).fetch = real; }
   }, 30_000);
 });
+
+describe('крупные стейблкоины без списка доверенных GoPlus', () => {
+  // USDS и PYUSD: пул на $150–200 млн, самому крупному пулу 324 дня, деньги держат протоколы и биржи
+  const usds = { liquidityUsd: 208_000_000, pairAgeHours: 24 * 324, holders: 18_000, top10Percent: 89.6, isProxy: true,
+    liquidityLocked: false, lpHolderCount: 400, ownerRenounced: null };
+  it('пул от $50 млн старше 90 дней — крупный проверенный токен, не красный', () => {
+    const r = assess(clean(usds));
+    expect(r.level).not.toBe('high');
+    expect(ids(r)).toContain('established');
+  });
+  it('тот же пул моложе 90 дней и обычный пул меньше года — правило не срабатывает', () => {
+    expect(ids(assess(clean({ ...usds, pairAgeHours: 24 * 60 })))).not.toContain('established');
+    expect(ids(assess(clean({ ...usds, liquidityUsd: 20_000_000 })))).not.toContain('established');
+  });
+});

@@ -170,6 +170,8 @@ async function fetchSolana(address: string, c: GoPlusCreds): Promise<SourceSigna
     ownerRenounced: mint === null && freeze === null ? null : !(mint || freeze),
     holders: num(r.holder_count),
     top10Percent: top10Percent(r.holders),
+    // «Проверенный» токен у GoPlus (USDC, USDT, JUP…): заморозка и выпуск у таких — часть устройства, а не ловушка
+    trustList: flag(r.trusted_token),
   };
 }
 

@@ -91,7 +91,10 @@ export function assess(input: RiskInput, rules: Rules = rulesJson): RiskResult {
   const bigAndOld =
     input.isHoneypot === false && input.hiddenMint !== true &&
     input.liquidityUsd !== null && input.liquidityUsd >= t.establishedLiquidityUsd &&
-    input.pairAgeHours !== null && input.pairAgeHours >= t.establishedPairDays * 24 &&
+    // Возраст берём у самого крупного пула, а не у токена. Пул на десятки миллионов долларов, проживший
+    // несколько месяцев, мошенники не держат — для таких хватает 90 дней вместо года.
+    input.pairAgeHours !== null &&
+    input.pairAgeHours >= ((input.liquidityUsd ?? 0) >= t.establishedHugeLiquidityUsd ? t.establishedHugePairDays : t.establishedPairDays) * 24 &&
     input.sellTax !== null && input.sellTax <= t.establishedMaxTax &&
     (input.buyTax ?? 0) <= t.establishedMaxTax &&
     input.verified !== false &&

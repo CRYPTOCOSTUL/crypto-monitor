@@ -46,7 +46,7 @@ export default function WhatIfCalc({ tokens = null }) {
             <label className="field">
               <span>Сеть, в которой покупаете</span>
               <select value={tok.chain} onChange={(e) => pickChain(e.target.value)}>
-                {tokens.map((t) => <option key={t.chain} value={t.chain}>{chainLabel(t.chain)} · {shortAddr(t.address)}</option>)}
+                {tokens.map((t) => <option key={t.chain} value={t.chain}>{t.symbol ? `${t.symbol} · ` : ''}{chainLabel(t.chain)} · {shortAddr(t.address)}</option>)}
               </select>
             </label>
           )

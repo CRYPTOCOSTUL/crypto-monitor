@@ -295,6 +295,7 @@ button.x{border:0;background:none;font-size:20px;line-height:1;padding:4px 10px;
 .contracts li{display:grid;gap:8px}
 .contract-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
 .contract-chain{min-width:90px;font-weight:500}
+.contract-chain b{font-weight:600}
 .contract-row button{padding:5px 12px}
 .contracts li.open{padding-bottom:4px}
 .contracts .result{margin:4px 0 8px}

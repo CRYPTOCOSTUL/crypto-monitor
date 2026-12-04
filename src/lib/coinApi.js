@@ -1,5 +1,5 @@
 // coinApi.js — данные одной монеты для страницы монеты: описание, рыночные данные и график цены.
-// Источники по очереди: CoinGecko → CoinPaprika (описание и цифры) и CoinGecko → Binance (график).
+// Источники по очереди: CoinGecko → CoinPaprika (описание и цифры) и CoinGecko → Binance → Kraken (график).
 // Ответы помним 2 минуты: CoinGecko без ключа быстро отвечает 429, а при переключении периодов
 // и возврате на страницу повторные запросы не нужны.
 //
@@ -259,6 +259,22 @@ export function fromKlines(rows, days) {
   return { points, volume: volumeSummary(rows.map((k) => [k[0], Number(k[7])]), 'perCandle', perDay) };
 }
 
+// Kraken — третий источник графика: свои пары к USD и EUR (в том числе USDT/USD, которой нет на Binance).
+// Строка свечи: [время в секундах, open, high, low, close, vwap, объём в монетах, сделок]
+const KRAKEN = { 1: [15, 96], 7: [60, 168], 30: [240, 180], 90: [1440, 90], 365: [1440, 365] };
+const KRAKEN_SYM = { BTC: 'XBT', DOGE: 'XDG' };
+export function fromKraken(d, days) {
+  if (Array.isArray(d?.error) && d.error.length) throw new Error(String(d.error[0]));
+  const key = Object.keys(d?.result || {}).find((k) => k !== 'last');
+  const [, count] = KRAKEN[days] || [60, 168];
+  const rows = (key ? d.result[key] : []).slice(-count);
+  const points = rows.map((k) => [Number(k[0]) * 1000, Number(k[4])]).filter((p) => Number.isFinite(p[1]) && p[1] > 0);
+  if (points.length < 2) throw new Error('пустой ответ');
+  // объём в валюте: монеты × средняя цена свечи
+  const vol = rows.map((k) => [Number(k[0]) * 1000, Number(k[6]) * Number(k[5])]);
+  return { points, volume: volumeSummary(vol, 'perCandle', points.length / days) };
+}
+
 export function fetchPriceSeries(id, symbol, cur, days) {
   return cached(`s:${id}:${cur}:${days}`, () => firstOk([
     ['CoinGecko', async () => {
@@ -271,12 +287,30 @@ export function fetchPriceSeries(id, symbol, cur, days) {
       const [interval, limit] = KLINE[days] || ['1h', 168];
       const sym = symbol.toUpperCase();
       // Сначала пара в выбранной валюте, затем к USDT (тогда график в долларах)
-      const pairs = cur === 'usd' ? [[`${sym}USDT`, 'usd']] : [[`${sym}${cur.toUpperCase()}`, cur], [`${sym}USDT`, 'usd']];
+      // у самого USDT пары к USDT нет — его график возьмём у Kraken
+      const pairs = (cur === 'usd' ? [[`${sym}USDT`, 'usd']] : [[`${sym}${cur.toUpperCase()}`, cur], [`${sym}USDT`, 'usd']])
+        .filter(([pair]) => pair !== 'USDTUSDT');
+      if (!pairs.length) throw new Error('нет пары');
       let lastErr;
       for (const [pair, inCur] of pairs) {
         try {
           const rows = await getJSON(`https://api.binance.com/api/v3/klines?symbol=${pair}&interval=${interval}&limit=${limit}`);
           return { ...fromKlines(rows, days), src: 'Binance', cur: inCur };
+        } catch (e) { lastErr = e; }
+      }
+      throw lastErr || new Error('нет пары');
+    }],
+    ['Kraken', async () => {
+      if (!symbol) throw new Error('нет символа монеты');
+      const [interval] = KRAKEN[days] || [60];
+      const sym = KRAKEN_SYM[symbol.toUpperCase()] || symbol.toUpperCase();
+      // у Kraken нет реала: тогда график в долларах
+      const quotes = cur === 'eur' ? ['eur', 'usd'] : ['usd'];
+      let lastErr;
+      for (const q of quotes) {
+        try {
+          const d = await getJSON(`https://api.kraken.com/0/public/OHLC?pair=${sym}${q.toUpperCase()}&interval=${interval}`);
+          return { ...fromKraken(d, days), src: 'Kraken', cur: q };
         } catch (e) { lastErr = e; }
       }
       throw lastErr || new Error('нет пары');

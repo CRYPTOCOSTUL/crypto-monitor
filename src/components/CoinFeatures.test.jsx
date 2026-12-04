@@ -101,3 +101,48 @@ describe('WhatIfCalc на странице монеты', () => {
     expect(screen.queryByLabelText('Сеть, в которой покупаете')).toBeNull();
   });
 });
+
+describe('график: Kraken для монет без пары на Binance', () => {
+  it('USDT: Binance не спрашиваем (пары USDTUSDT нет), берём Kraken', async () => {
+    const { fetchPriceSeries } = await import('../lib/coinApi.js');
+    const rows = Array.from({ length: 200 }, (_, i) => [1_796_000_000 + i * 3600, '1', '1', '1', String(0.999 + i * 1e-6), '1', '1000', 5]);
+    const f = mockFetch([
+      ['coingecko.com', () => json(429, {})],
+      ['api.kraken.com/0/public/OHLC?pair=USDTUSD&interval=60', () => json(200, { error: [], result: { USDTZUSD: rows, last: 1 } })],
+    ]);
+    const s = await fetchPriceSeries('tether', 'USDT', 'usd', 7);
+    expect(s.src).toBe('Kraken');
+    expect(s.points).toHaveLength(168);
+    expect(s.points[0][0]).toBe((1_796_000_000 + 32 * 3600) * 1000);
+    expect(f.mock.calls.some(([u]) => String(u).includes('binance'))).toBe(false);
+  });
+
+  it('BTC у Kraken называется XBT; реала нет — график в долларах', async () => {
+    const { fetchPriceSeries } = await import('../lib/coinApi.js');
+    const rows = Array.from({ length: 120 }, (_, i) => [1_796_000_000 + i * 86400, '1', '1', '1', '50000', '50000', '2', 5]);
+    const f = mockFetch([['api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1440', () => json(200, { error: [], result: { XXBTZUSD: rows } })]]);
+    const s = await fetchPriceSeries('bitcoin', 'BTC', 'brl', 90);
+    expect(s).toMatchObject({ src: 'Kraken', cur: 'usd' });
+    expect(s.points).toHaveLength(90);
+    expect(f.mock.calls.some(([u]) => String(u).includes('XBTBRL'))).toBe(false);
+  });
+});
+
+describe('основные монеты сетей', () => {
+  it('по id CoinGecko, CoinPaprika и Binance — с обёрнутыми токенами', async () => {
+    const { nativeFor } = await import('../lib/nativeCoins.js');
+    expect(nativeFor('bitcoin').wrapped.map((w) => w.symbol)).toEqual(['WBTC', 'BTCB', 'cbBTC']);
+    expect(nativeFor('eth-ethereum').symbol).toBe('ETH');
+    expect(nativeFor('BNB').wrapped[0].chain).toBe('bsc');
+    expect(nativeFor('batcat')).toBeNull();
+    expect(nativeFor('tether')).toBeNull();
+  });
+
+  it('«Что если» показывает обёрнутый токен в выборе сети', () => {
+    render(<WhatIfCalc tokens={[
+      { chain: 'eth', address: LINK, symbol: 'WBTC' },
+      { chain: 'bsc', address: '0xf8a0bf9cf54bb92f17374d9e9a321e6a111a51bd', symbol: 'BTCB' },
+    ]} />);
+    expect(screen.getByRole('option', { name: /^WBTC · Ethereum/ })).toBeTruthy();
+  });
+});
