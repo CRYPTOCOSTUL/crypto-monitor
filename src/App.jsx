@@ -9,6 +9,7 @@ import ComparePage from './pages/ComparePage.jsx';
 import WhatIfPage from './pages/WhatIfPage.jsx';
 import TopPage from './pages/TopPage.jsx';
 import ProPage from './pages/ProPage.jsx';
+import CoinPage from './pages/CoinPage.jsx';
 
 // HashRouter: адреса вида #/check/bsc/0x… работают на GitHub Pages без настройки сервера.
 export default function App() {
@@ -18,6 +19,7 @@ export default function App() {
         <NavBar />
         <Routes>
           <Route path="/" element={<MonitorPage />} />
+          <Route path="/coin/:id" element={<CoinPage />} />
           <Route path="/check" element={<CheckPage />} />
           <Route path="/check/:chain/:address" element={<CheckPage />} />
           <Route path="/safety" element={<SafetyPage />} />
