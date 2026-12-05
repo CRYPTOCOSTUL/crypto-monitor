@@ -1,7 +1,8 @@
-// NavBar — разделы сайта. «Торговать» выделена: это вход в демо-платформу. Справа — переключатель темы.
+// NavBar — разделы сайта. «Торговать» выделена: это вход в демо-платформу. Справа — тема и вход в профиль.
 import { NavLink } from 'react-router-dom';
 import { THEMES, setTheme } from '../lib/theme.js';
 import { useTheme } from '../hooks/useTheme.js';
+import { useAuth } from '../hooks/useAuth.js';
 
 const ICON = { auto: '🌓', light: '☀️', dark: '🌙' };
 
@@ -23,6 +24,7 @@ export function ThemeToggle() {
 }
 
 export default function NavBar() {
+  const auth = useAuth();
   return (
     <nav className="nav" aria-label="Разделы">
       <NavLink to="/" end className={({ isActive }) => (isActive ? 'on' : undefined)}>Монитор</NavLink>
@@ -36,6 +38,11 @@ export default function NavBar() {
       <NavLink to="/account" className={({ isActive }) => (isActive ? 'on' : undefined)}>Личный кабинет</NavLink>
       <NavLink to="/trade" className={({ isActive }) => `trade-link${isActive ? ' on' : ''}`}>Торговать</NavLink>
       <ThemeToggle />
+      {auth.status === 'user' ? (
+        <NavLink to="/account?tab=profile" className="nav-user" title="Профиль">👤 {auth.user.name.split(' ')[0]}</NavLink>
+      ) : auth.status === 'guest' ? (
+        <NavLink to="/login" className={({ isActive }) => `nav-user${isActive ? ' on' : ''}`}>Войти</NavLink>
+      ) : null}
     </nav>
   );
 }

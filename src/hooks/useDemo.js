@@ -12,6 +12,7 @@ import { fetchTickers } from '../lib/livePrices.js';
 import { openStream } from '../lib/liveStream.js';
 import { tick } from '../lib/demoTrading.js';
 import { demoApi } from '../lib/demoApi.js';
+import { AUTH_EVENT } from '../lib/authApi.js';
 
 const LEGACY = 'cm_demo';
 const ACTIVE = 'cm_demo_active';
@@ -60,11 +61,18 @@ export function useDemo({ poll = 15000 } = {}) {
   useEffect(() => {
     alive.current = true;
     refresh();
-    if (!poll) return () => { alive.current = false; };
+    if (!poll) {
+      const onAuth0 = () => refresh();
+      window.addEventListener(AUTH_EVENT, onAuth0);
+      return () => { alive.current = false; window.removeEventListener(AUTH_EVENT, onAuth0); };
+    }
     const id = setInterval(() => { if (!document.hidden) refresh(); }, poll);
     const onVis = () => { if (!document.hidden) refresh(); };
     document.addEventListener('visibilitychange', onVis);
-    return () => { alive.current = false; clearInterval(id); document.removeEventListener('visibilitychange', onVis); };
+    // вошли или вышли — счета теперь другого владельца
+    const onAuth = () => { const go = () => (busy.current ? setTimeout(go, 200) : refresh()); go(); };
+    window.addEventListener(AUTH_EVENT, onAuth);
+    return () => { alive.current = false; clearInterval(id); document.removeEventListener('visibilitychange', onVis); window.removeEventListener(AUTH_EVENT, onAuth); };
   }, [refresh, poll]);
 
   const act = useCallback(async (fn) => apply(await fn(demoApi)), [apply]);

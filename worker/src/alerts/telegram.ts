@@ -3,6 +3,11 @@ export type SendResult = 'ok' | 'blocked' | 'fail';
 
 export interface Button { text: string; callback_data?: string; url?: string }
 export type Markup = { inline_keyboard: Button[][] };
+// Обычная клавиатура под полем ввода (кнопка «поделиться номером») и её скрытие
+export type ReplyMarkup =
+  | { keyboard: { text: string; request_contact?: boolean }[][]; resize_keyboard?: boolean; one_time_keyboard?: boolean }
+  | { remove_keyboard: true };
+export const replyMarkup = (m: ReplyMarkup) => m as unknown as Markup;
 
 async function call(token: string, method: string, body: unknown): Promise<Response | null> {
   const ctl = new AbortController();

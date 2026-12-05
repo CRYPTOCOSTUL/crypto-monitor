@@ -38,3 +38,12 @@ class_name = "DemoHub"
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["DemoHub"]
+
+# Пользователи сайта: вход по почте и через Telegram, профиль и кошельки. Создаётся сам при `npx wrangler deploy`.
+[[durable_objects.bindings]]
+name = "AUTH"
+class_name = "AuthHub"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["AuthHub"]

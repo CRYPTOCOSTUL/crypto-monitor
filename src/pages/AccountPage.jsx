@@ -1,10 +1,13 @@
-// AccountPage — личный кабинет: демо-счета, их настройки (плечо, спред, участие в рейтинге) и результаты.
-// Счета хранятся на сервере. Браузер помнит только секретный ключ: с ним те же счета открываются на любом устройстве.
+// AccountPage — личный кабинет: вкладки «Демо-счета», «Портфель» (кошельки) и «Профиль» (вход, телефон, пароль).
+// Счета хранятся на сервере. Вошедшему они принадлежат профилю; гостю — секретному ключу браузера.
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { INSTRUMENTS, MAX_ACCOUNTS, REASONS, accountState, stats } from '../lib/demoTrading.js';
 import { KEY_RE, getKey, setKey } from '../lib/demoApi.js';
 import { useDemo, useLivePrices } from '../hooks/useDemo.js';
+import { useAuth } from '../hooks/useAuth.js';
+import ProfilePanel from '../components/account/ProfilePanel.jsx';
+import WalletsPanel from '../components/account/WalletsPanel.jsx';
 import { Notes } from '../components/trade/TradeTables.jsx';
 import { LeverageHint, LeverageSelect, NewAccountForm, SpreadField, spreadText, usd } from '../components/DemoSettings.jsx';
 
@@ -148,8 +151,30 @@ function KeyBox({ onChanged }) {
   );
 }
 
+const TABS = [
+  { key: 'demo', label: 'Демо-счета' },
+  { key: 'wallets', label: 'Портфель' },
+  { key: 'profile', label: 'Профиль' },
+];
+
+// Гость: предложение войти, чтобы счета и кошельки были в профиле
+function GuestBanner() {
+  return (
+    <section className="guest-banner" aria-label="Вход в профиль">
+      <div>
+        <b>Войдите или зарегистрируйтесь</b>
+        <p className="mute small">Почта или Telegram (с номером телефона). Демо-счета этого браузера перейдут в профиль и откроются на любом устройстве.</p>
+      </div>
+      <Link className="button primary" to="/login">Войти</Link>
+      <Link className="button" to="/login?mode=register">Регистрация</Link>
+    </section>
+  );
+}
+
 export default function AccountPage() {
   const demo = useDemo();
+  const auth = useAuth();
+  const user = auth.status === 'user' ? auth.user : null;
   const { accounts } = demo;
   const anyOpen = accounts.some((a) => a.positions.length);
   const { mids, error } = useLivePrices(anyOpen ? SYMS : []);
@@ -157,6 +182,8 @@ export default function AccountPage() {
   const [actErr, setActErr] = useState(null);
   const navigate = useNavigate();
   const [sp, setSp] = useSearchParams();
+  const tab = TABS.some((t) => t.key === sp.get('tab')) ? sp.get('tab') : 'demo';
+  const setTab = (k) => { const n = new URLSearchParams(sp); if (k === 'demo') n.delete('tab'); else n.set('tab', k); setSp(n, { replace: true }); };
 
   // Ссылка с ключом с другого устройства: #/account?key=…
   const incoming = sp.get('key');
@@ -183,10 +210,29 @@ export default function AccountPage() {
   return (
     <article className="account-page">
       <header>
-        <h1>Личный кабинет</h1>
+        <h1>Личный кабинет{user ? <span className="mute hello">, {user.name}</span> : ''}</h1>
         <Link className="button" to="/leaders">🏆 Рейтинг недели</Link>
         <Link className="button primary" to="/trade">Торговать</Link>
       </header>
+      {auth.status === 'guest' && <GuestBanner />}
+
+      <span className="tabs account-tabs" role="tablist" aria-label="Разделы кабинета">
+        {TABS.map((t) => (
+          <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} className={tab === t.key ? 'on' : ''} onClick={() => setTab(t.key)}>{t.label}</button>
+        ))}
+      </span>
+
+      {tab === 'profile' && (
+        user ? (
+          <ProfilePanel user={user} onUser={auth.setUser} onLogout={async () => { await auth.logout(); demo.refresh(); }} />
+        ) : auth.status === 'loading' ? <div className="sk" style={{ height: 160 }} /> : (
+          <p className="mute">Профиль появится после входа. <Link to="/login">Войти или зарегистрироваться</Link></p>
+        )
+      )}
+
+      {tab === 'wallets' && auth.status !== 'loading' && <WalletsPanel user={user} onUser={auth.setUser} />}
+
+      {tab === 'demo' && (<>
       <p className="lead">
         Демо-счета, чтобы попробовать себя в роли трейдера: деньги ненастоящие, сделки нигде не исполняются,
         но цены — живые рыночные. Счета хранятся на сервере: стопы и заявки срабатывают, даже когда сайт закрыт.
@@ -227,12 +273,14 @@ export default function AccountPage() {
         />
       ))}
 
-      {demo.status === 'ok' && <KeyBox onChanged={demo.refresh} />}
+      {demo.status === 'ok' && !user && auth.status !== 'loading' && <KeyBox onChanged={demo.refresh} />}
+      {user && <p className="mute small">Счета сохранены в профиле: войдите на любом устройстве — они будут там.</p>}
 
       <p className="mute small">
         Это тренажёр, а не инвестиционный совет. В демо нет комиссий за перенос позиций и проскальзывания крупных заявок,
         а стопы на сервере проверяются по минутным свечам: на реальном рынке результат может быть хуже.
       </p>
+      </>)}
     </article>
   );
 }

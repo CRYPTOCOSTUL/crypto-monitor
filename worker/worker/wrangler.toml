@@ -1,0 +1,49 @@
+name = "token-check"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+[vars]
+# Откуда браузеру разрешено обращаться к воркеру (через запятую, без слэша в конце)
+ALLOWED_ORIGINS = "https://cryptocostul.github.io,http://localhost:5173,http://localhost:4173"
+# Сколько запросов в минуту разрешено с одного IP
+RATE_LIMIT_PER_MIN = "30"
+# Адрес сайта: используется в ссылках из уведомлений
+SITE_URL = "https://cryptocostul.github.io/crypto-monitor"
+
+# Проверка токенов, за которыми следят: каждые 30 минут
+[triggers]
+crons = ["*/30 * * * *"]
+
+# Хранилище подписок на оповещения (создано командой `npx wrangler kv namespace create ALERTS`)
+[[kv_namespaces]]
+binding = "ALERTS"
+id = "94a959b8f5114e1a9188d1589415029c"
+
+# Счётчики (рейтинг недели, жалобы, рефералы): Durable Object на SQLite, считает атомарно.
+# Создаётся сам при `npx wrangler deploy`, ничего вручную настраивать не нужно. Есть на бесплатном тарифе.
+[[durable_objects.bindings]]
+name = "COUNTERS"
+class_name = "Counters"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Counters"]
+
+# Демо-счета торговой платформы: Durable Object на SQLite. Раз в минуту проверяет стопы и заявки,
+# пока есть открытые позиции. Создаётся сам при `npx wrangler deploy`.
+[[durable_objects.bindings]]
+name = "DEMO"
+class_name = "DemoHub"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["DemoHub"]
+
+# Пользователи сайта: вход по почте и через Telegram, профиль и кошельки. Создаётся сам при `npx wrangler deploy`.
+[[durable_objects.bindings]]
+name = "AUTH"
+class_name = "AuthHub"
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["AuthHub"]

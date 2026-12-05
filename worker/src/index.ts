@@ -16,6 +16,10 @@ import { pickScam, prevWeekStart, sortedTop, weekLabel, weekStart } from './aler
 import { DEFAULT_AMOUNT, MAX_AMOUNT, MIN_AMOUNT, parseAmount, simulate } from './alerts/whatif';
 import { endSession, portfolioFor, redeemLinkCode, sessionChat } from './alerts/link';
 import { handleDemo } from './demo/api';
+import { handleAuth } from './auth/api';
+import { callAuth } from './auth/hub';
+import { walletBalances, type WalletBalances } from './wallets/balances';
+import { isWalletAddress } from '../../src/lib/wallets.js';
 import { fetchNews } from './news';
 import type { Env, Ctx } from './env';
 
@@ -24,12 +28,29 @@ export type { Env };
 export { Counters } from './counters';
 // Durable Object с демо-счетами (привязка DEMO)
 export { DemoHub } from './demo/hub';
+// Durable Object с пользователями (привязка AUTH)
+export { AuthHub } from './auth/hub';
 
 const detectCache = new TtlCache<DetectedChain[]>(5 * 60 * 1000, 500);
 const EVM_ADDR = /^0x[0-9a-fA-F]{40}$/;
 let limiter: RateLimiter | null = null;
 const linkLimiter = new RateLimiter(8); // попыток ввода кода в минуту с одного адреса
 const demoLimiter = new RateLimiter(120); // запросов демо-торговли в минуту с одного адреса
+const authLimiter = new RateLimiter(40);  // запросов входа и профиля в минуту с одного адреса
+const balanceLimiter = new RateLimiter(20); // запросов балансов кошельков в минуту
+const balanceCache = new TtlCache<WalletBalances>(60_000, 300);
+// Сессия → пользователь: чтобы не спрашивать хранилище на каждый запрос демо-торговли
+const sessionCache = new TtlCache<string>(60_000, 2000);
+
+async function resolveUser(env: Env, token: string): Promise<string | null> {
+  if (!env.AUTH) return null;
+  const hit = sessionCache.get(token);
+  if (hit) return hit;
+  const r = await callAuth(env.AUTH, 'resolve', [token]);
+  const uid = r.status === 200 && typeof r.body === 'string' ? r.body : null;
+  if (uid) sessionCache.set(token, uid);
+  return uid;
+}
 let limiterSize = 0;
 
 function json(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
@@ -133,13 +154,53 @@ export default {
       }
     }
 
+    // Вход, профиль и кошельки пользователя
+    if (url.pathname.startsWith('/auth/')) {
+      if (!env.AUTH) return errorJson(503, 'auth_not_configured', 'Вход пока недоступен.', cors);
+      const ip = request.headers.get('cf-connecting-ip') ?? 'unknown';
+      // опрос входа через Telegram идёт раз в 2 секунды — его не считаем
+      if (url.pathname !== '/auth/telegram/poll') {
+        const rl = authLimiter.check(ip);
+        if (!rl.ok) return errorJson(429, 'rate_limited', 'Слишком много попыток. Подождите минуту.', { ...cors, 'retry-after': String(rl.retryAfterSec) });
+      }
+      try {
+        const token = bearer(request);
+        if (url.pathname === '/auth/logout') sessionCache.set(token, '');
+        const r = await handleAuth(request, url.pathname, env, token);
+        return json(r.body, r.status, cors);
+      } catch (e) {
+        console.warn(`[auth] ${e instanceof Error ? e.message : String(e)}`);
+        return errorJson(502, 'auth_failed', 'Сервис входа временно недоступен. Попробуйте ещё раз.', cors);
+      }
+    }
+
+    // Монеты на кошельке: GET /balances?chain=evm|sol|btc|ton|tron&address=…
+    if (url.pathname === '/balances' && request.method === 'GET') {
+      const chain = url.searchParams.get('chain') ?? '';
+      const address = (url.searchParams.get('address') ?? '').trim();
+      if (!isWalletAddress(chain, address)) return errorJson(400, 'bad_request', 'Адрес не подходит к выбранной сети.', cors);
+      const key = `${chain}:${chain === 'evm' ? address.toLowerCase() : address}`;
+      const hit = balanceCache.get(key);
+      if (hit) return json(hit, 200, cors);
+      const rl = balanceLimiter.check(request.headers.get('cf-connecting-ip') ?? 'unknown');
+      if (!rl.ok) return errorJson(429, 'rate_limited', 'Слишком много запросов. Подождите минуту.', { ...cors, 'retry-after': String(rl.retryAfterSec) });
+      try {
+        const r = await walletBalances(chain, address);
+        balanceCache.set(key, r);
+        return json(r, 200, cors);
+      } catch (e) {
+        console.warn(`[balances] ${chain}: ${e instanceof Error ? e.message : String(e)}`);
+        return errorJson(502, 'balances_failed', 'Не удалось получить баланс кошелька. Попробуйте позже.', cors);
+      }
+    }
+
     // Демо-торговля: счета, сделки и рейтинг трейдеров
     if (url.pathname === '/demo' || url.pathname.startsWith('/demo/')) {
       if (!env.DEMO) return errorJson(503, 'demo_not_configured', 'Демо-торговля пока недоступна.', cors);
       const rl = demoLimiter.check(request.headers.get('cf-connecting-ip') ?? 'unknown');
       if (!rl.ok) return errorJson(429, 'rate_limited', 'Слишком много запросов. Подождите немного.', { ...cors, 'retry-after': String(rl.retryAfterSec) });
       try {
-        const r = await handleDemo(request, url.pathname, env.DEMO, bearer(request));
+        const r = await handleDemo(request, url.pathname, env.DEMO, bearer(request), (t) => resolveUser(env, t));
         return json(r.body, r.status, cors);
       } catch (e) {
         console.warn(`[demo] ${e instanceof Error ? e.message : String(e)}`);

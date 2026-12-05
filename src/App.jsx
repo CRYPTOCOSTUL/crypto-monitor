@@ -13,6 +13,7 @@ import CoinPage from './pages/CoinPage.jsx';
 import AccountPage from './pages/AccountPage.jsx';
 import TradePage from './pages/TradePage.jsx';
 import LeadersPage from './pages/LeadersPage.jsx';
+import LoginPage from './pages/LoginPage.jsx';
 
 // HashRouter: адреса вида #/check/bsc/0x… работают на GitHub Pages без настройки сервера.
 export default function App() {
@@ -33,6 +34,7 @@ export default function App() {
           <Route path="/guide" element={<GuidePage />} />
           <Route path="/portfolio" element={<PortfolioPage />} />
           <Route path="/account" element={<AccountPage />} />
+          <Route path="/login" element={<LoginPage />} />
           <Route path="/trade" element={<TradePage />} />
           <Route path="/trade/:sym" element={<TradePage />} />
           <Route path="/leaders" element={<LeadersPage />} />

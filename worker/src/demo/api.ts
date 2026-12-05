@@ -4,6 +4,7 @@
 //     open: order.px, close: px, closeAll: pxs { BTC: цена } — цена с экрана (сервер проверяет, была ли она на рынке)
 //   GET  /demo/leaderboard               — рейтинг недели (ключ необязателен: с ним помечаем свои строки)
 // Ключ — случайная строка, которую создаёт браузер; на сервере хранится только её SHA-256.
+// Вошедший в профиль приходит с ключом сессии (s_…): владелец счетов — сам пользователь, на любом устройстве.
 import { callDemo, type DemoOp } from './hub';
 import type { DoNamespaceLike } from '../counters';
 
@@ -31,9 +32,23 @@ function argsFor(op: string, b: Record<string, any>): unknown[] | null {
   }
 }
 
-export async function handleDemo(request: Request, path: string, ns: DoNamespaceLike, key: string): Promise<{ status: number; body: unknown }> {
+// Владелец счетов пользователя профиля
+export async function userOwner(uid: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`user:${uid}`));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function handleDemo(
+  request: Request, path: string, ns: DoNamespaceLike, key: string,
+  resolveUser: (token: string) => Promise<string | null> = async () => null,
+): Promise<{ status: number; body: unknown }> {
   const op = path.replace(/^\/demo\/?/, '') || 'state';
-  const owner = key ? await ownerOf(key) : null;
+  let owner: string | null = null;
+  if (key.startsWith('s_')) {
+    const uid = await resolveUser(key);
+    if (!uid) return { status: 401, body: { error: 'session_expired', message: 'Сессия закончилась. Войдите в профиль снова.' } };
+    owner = await userOwner(uid);
+  } else if (key) owner = await ownerOf(key);
   if (op === 'leaderboard' && request.method === 'GET') return callDemo(ns, 'leaderboard', [owner]);
   if (!owner) return { status: 401, body: { error: 'unauthorized', message: 'Нет ключа демо-счёта. Обновите страницу.' } };
   if (op === 'state' && request.method === 'GET') return callDemo(ns, 'state', [owner]);

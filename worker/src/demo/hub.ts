@@ -8,7 +8,7 @@ interface DoState {
   storage: DemoStorage & { getAlarm(): Promise<number | null>; setAlarm(t: number): Promise<void> };
 }
 
-export const DEMO_OPS = ['state', 'create', 'import', 'settings', 'reset', 'remove', 'open', 'close', 'closeAll', 'stops', 'place', 'cancel', 'leaderboard'] as const;
+export const DEMO_OPS = ['state', 'create', 'import', 'settings', 'reset', 'remove', 'open', 'close', 'closeAll', 'stops', 'place', 'cancel', 'leaderboard', 'adopt'] as const;
 export type DemoOp = (typeof DEMO_OPS)[number];
 const TICK_MS = 60_000;
 

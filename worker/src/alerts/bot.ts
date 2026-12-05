@@ -1,4 +1,5 @@
 // bot.ts — обработка сообщений Telegram: адрес токена → проверка, /start, /list, /portfolio, /stop, /help, кнопки.
+import { callAuth } from '../auth/hub';
 import { SPECIAL_ADDRESS_MESSAGE, isSpecialEvm, validateInput } from '../validate';
 import { cachedCheck } from '../check';
 import { detectChains, type DetectedChain } from '../sources/dexscreener';
@@ -9,7 +10,7 @@ import { AlertStore, MAX_REF_BONUS, MAX_SUBS, PRO_SUBS, storeFor } from './store
 import { MAX_ALERTS_PER_DAY, MAX_PRO_ALERTS_PER_DAY } from './newTokens';
 import { isReliable, toSnapshot } from './diff';
 import { createLinkCode, prettyCode } from './link';
-import { answerInlineQuery, answerPreCheckout, createSubscriptionLink, answerCallback, sendMessage, sendTyping, editMessage, getBotName, isChatAdmin, type Markup, type SendOpts } from './telegram';
+import { answerInlineQuery, answerPreCheckout, createSubscriptionLink, answerCallback, sendMessage, sendTyping, editMessage, getBotName, isChatAdmin, replyMarkup, type Markup, type SendOpts } from './telegram';
 import { prevWeekStart, topMessage, weekLabel, weekStart } from './top';
 import { groupHelp, handleGroupMessage } from './group';
 import { inlineResults } from './inline';
@@ -52,6 +53,41 @@ export interface BotDeps {
   record?: (r: CheckResponse) => Promise<unknown>;               // учесть проверку в рейтинге недели
   now?: () => number;
   isAdmin?: (chatId: string, userId: number) => Promise<boolean>; // админ ли в группе
+  login?: (code: string, tg: { id: string; username?: string; name?: string; phone?: string }) => Promise<{ ok: boolean; message: string }>; // вход на сайт
+}
+
+// ---- Вход на сайт через бота: /start lg_<код> → поделиться номером → сайт входит сам ----
+const LOGIN_NO_PHONE = 'Войти без номера';
+const LOGIN_TTL_SEC = 600;
+export async function loginFlow(msg: any, d: BotDeps): Promise<boolean> {
+  if (msg?.chat?.type !== 'private' || !d.login) return false;
+  const chatId = String(msg.chat.id);
+  const text = typeof msg.text === 'string' ? msg.text.trim() : '';
+  const start = /^\/start(?:@\w+)?\s+lg_([A-Za-z0-9_-]{22})$/.exec(text);
+  if (start) {
+    await d.store.setTemp(`lgw:${chatId}`, start[1], LOGIN_TTL_SEC);
+    await d.send(chatId, '🔐 Вход на сайт Crypto Monitor.\n\nНажмите «📱 Поделиться номером» — номер телефона сохранится в профиле, и по этому Telegram вы будете входить на сайт с любого устройства.\n\nНомер видит только сайт, никому его не передаём.', replyMarkup({
+      keyboard: [[{ text: '📱 Поделиться номером', request_contact: true }], [{ text: LOGIN_NO_PHONE }]], resize_keyboard: true, one_time_keyboard: true,
+    }));
+    return true;
+  }
+  const contact = msg.contact;
+  if (!contact && text !== LOGIN_NO_PHONE) return false;
+  const code = await d.store.getTemp(`lgw:${chatId}`);
+  if (!code) {
+    if (contact) { await d.send(chatId, 'Чтобы войти на сайт, нажмите там «Войти через Telegram».', replyMarkup({ remove_keyboard: true })); return true; }
+    return false;
+  }
+  const from = msg.from ?? {};
+  if (contact && String(contact.user_id) !== String(from.id)) {
+    await d.send(chatId, 'Нужен ваш собственный номер — нажмите кнопку «📱 Поделиться номером».');
+    return true;
+  }
+  const name = [from.first_name, from.last_name].filter(Boolean).join(' ') || undefined;
+  const r = await d.login(code, { id: String(from.id ?? chatId), username: from.username, name, phone: contact ? String(contact.phone_number ?? '') || undefined : undefined });
+  await d.store.delTemp(`lgw:${chatId}`);
+  await d.send(chatId, r.message, replyMarkup({ remove_keyboard: true }));
+  return true;
 }
 
 // ---- Подписка на токен ----
@@ -485,6 +521,10 @@ export async function handleUpdate(update: unknown, env: Env, overrides: Partial
     precheckout: overrides.precheckout ?? ((id, ok, err) => answerPreCheckout(token, id, ok, err)),
     record: overrides.record ?? ((r) => storeFor(env).recordCheck(weekStart(Date.now()), r)),
     isAdmin: overrides.isAdmin ?? ((chat, uid) => isChatAdmin(token, chat, uid)),
+    login: overrides.login ?? (env.AUTH ? (async (code, tg) => {
+      const r = await callAuth(env.AUTH!, 'tgConfirm', [code, tg]);
+      return r.status === 200 ? r.body : { ok: false, message: 'Не получилось подтвердить вход. Попробуйте ещё раз.' };
+    }) : undefined),
   };
 
   const cb = u?.callback_query;
@@ -520,6 +560,7 @@ export async function handleUpdate(update: unknown, env: Env, overrides: Partial
   if (paid && u.message.chat?.type === 'private') { await handlePayment(String(u.message.chat.id), paid, deps); return; }
 
   const msg = u?.message;
+  if (await loginFlow(msg, deps)) return;
   if (typeof msg?.text !== 'string') return;
   const type = msg?.chat?.type;
   if (type === 'private') { await handleMessage(String(msg.chat.id), msg.text, deps); return; }

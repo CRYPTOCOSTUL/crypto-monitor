@@ -26,4 +26,5 @@ export interface Env {
   ALERTS?: KvLike;                  // хранилище подписок (KV)
   COUNTERS?: import('./counters').DoNamespaceLike; // Durable Object со счётчиками (рейтинг, жалобы, рефералы)
   DEMO?: import('./counters').DoNamespaceLike;     // Durable Object с демо-счетами
+  AUTH?: import('./counters').DoNamespaceLike;     // Durable Object с пользователями (вход и профиль)
 }

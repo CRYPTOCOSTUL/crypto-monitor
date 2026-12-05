@@ -1,6 +1,8 @@
 // demoApi.js — демо-счета на сервере (воркер, Durable Object). Браузер хранит только секретный ключ:
 // по нему сервер узнаёт владельца. Тот же ключ на другом устройстве открывает те же счета.
+// Вошедший в профиль ходит с ключом сессии: счета принадлежат профилю и открываются на любом устройстве после входа.
 import { API_URL } from './config.js';
+import { getSession, setSession } from './authApi.js';
 
 const KEY = 'cm_demo_key';
 export const KEY_RE = /^[A-Za-z0-9_-]{24,64}$/;
@@ -29,13 +31,17 @@ export function setKey(k) {
 
 async function call(path, body) {
   if (!API_URL) throw new Error('Сервер демо-торговли не настроен');
-  const init = { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${getKey()}` } };
+  const session = getSession();
+  const init = { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${session || getKey()}` } };
   if (body) { init.headers['content-type'] = 'application/json'; init.body = JSON.stringify(body); }
   let r;
   try { r = await fetch(`${API_URL}/demo/${path}`, init); } catch { throw new Error('Нет связи с сервером демо-торговли'); }
   let data = null;
   try { data = await r.json(); } catch { /* не JSON */ }
-  if (!r.ok) throw new Error(data?.message || `Ошибка сервера (HTTP ${r.status})`);
+  if (!r.ok) {
+    if (session && data?.error === 'session_expired') setSession('');
+    throw new Error(data?.message || `Ошибка сервера (HTTP ${r.status})`);
+  }
   return data;
 }
 

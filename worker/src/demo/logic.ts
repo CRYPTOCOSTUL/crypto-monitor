@@ -148,6 +148,25 @@ export class DemoLogic {
   }
 
   // Перенос счетов из браузера (только в пустой профиль)
+  // После входа в профиль: счета анонимного ключа браузера переходят к пользователю (сколько поместится)
+  async adopt(from: string, to: string) {
+    if (!from || !to || from === to) return this.state(to);
+    const src = await this.ids(from);
+    const dst = await this.ids(to);
+    const room = Math.max(0, E.MAX_ACCOUNTS - dst.length);
+    const move = src.slice(0, room);
+    for (const id of move) {
+      const a = await this.store.get<Acc>(`acc:${id}`);
+      if (a) await this.store.put(`acc:${id}`, { ...a, owner: to });
+    }
+    if (move.length) {
+      await this.store.put(`own:${to}`, [...dst, ...move]);
+      await this.store.put(`own:${from}`, src.slice(move.length));
+      this.board = null;
+    }
+    return this.state(to);
+  }
+
   async import(owner: string, accounts: unknown[]) {
     const ids = await this.ids(owner);
     if (ids.length) return this.state(owner);

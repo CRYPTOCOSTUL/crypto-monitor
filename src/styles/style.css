@@ -491,3 +491,51 @@ main:has(.trade-page){max-width:1680px}
 .trade-actions button:disabled{opacity:.45;cursor:not-allowed}
 .order-form .stops .field > span{flex-wrap:wrap;justify-content:flex-start;align-items:baseline;gap:0 8px;white-space:nowrap}
 .quick-stops{display:inline-flex;gap:8px}
+/* ---------- вход и личный кабинет ---------- */
+:root{--pf0:#1f5fbf;--pf1:#0a8f5b;--pf2:#d9a400;--pf3:#8e44ad;--pf4:#d03b3b;--pf5:#16a2b8}
+.nav-user{font-weight:600}
+.login-page{max-width:880px}
+.login-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin:16px 0}
+.login-box{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.login-box h2{font-size:17px;margin:0}
+.login-box .demo-form{display:flex;flex-direction:column;gap:10px}
+.auth-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;max-width:300px;padding:10px 14px;font-weight:600;border-radius:6px}
+.auth-btn.tg{background:#2aabee;border-color:#2aabee;color:#fff}
+.auth-btn small{font-weight:400;opacity:.8}
+.auth-wait{border:1px dashed var(--line);border-radius:8px;padding:10px 12px}
+.auth-wait p{margin:4px 0}
+.spinner{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.pass-row{display:flex;gap:8px;align-items:center}
+.pass-row input{flex:1}
+.guest-banner{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;background:var(--surface);border:1px solid var(--accent);border-radius:10px;padding:12px 16px;margin:0 0 14px}
+.guest-banner>div{flex:1 1 280px}
+.guest-banner p{margin:2px 0 0}
+.account-tabs{display:flex;margin:0 0 16px}
+.account-page .hello{font-weight:400}
+.profile h3{font-size:15px;margin:18px 0 8px}
+.login-ways{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+.login-ways li{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+.login-ways .way{min-width:190px;font-weight:600}
+.login-ways .auth-tg{flex:1}
+.login-ways .auth-btn{width:auto}
+.wallet-add{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin:14px 0 0;padding:12px;border:1px dashed var(--line);border-radius:8px}
+.wallet-add .grow{flex:1 1 300px}
+.wallet-add .wide{flex-basis:100%;margin:0}
+.wallet-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0 0 10px;background:var(--surface)}
+.wallet-card header{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center}
+.wallet-card .chip{font-size:12px;padding:2px 8px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.wallet-card .wallet-total{margin-left:auto;font-weight:700;font-size:16px}
+.holdings{width:100%;border-collapse:collapse;margin:10px 0 4px;font-size:14px}
+.holdings th{text-align:left;font-weight:500;color:var(--mute);font-size:12px;padding:4px 6px;border-bottom:1px solid var(--line)}
+.holdings td{padding:6px;border-bottom:1px solid var(--line)}
+.holdings .num{text-align:right;white-space:nowrap}
+.holdings img{border-radius:50%;vertical-align:-4px}
+.pf-summary{display:flex;flex-direction:column;gap:8px;margin:0 0 14px}
+.pf-summary b{font-size:22px;margin-left:8px}
+.pf-bar{display:flex;height:10px;border-radius:5px;overflow:hidden;gap:2px}
+.pf-legend{list-style:none;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px}
+.pf-legend b{font-size:13px;margin:0 4px}
+.pf-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+@media (max-width:640px){.holdings th:nth-child(2),.holdings td:nth-child(2),.holdings th:nth-child(4),.holdings td:nth-child(4){display:none}}
+.wallet-card header a{color:var(--accent)}
